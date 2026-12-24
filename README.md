@@ -174,9 +174,22 @@ El servidor remoto necesita `X11Forwarding yes` en `/etc/ssh/sshd_config` y el p
 
 En routers, switches o equipos muy antiguos, desmarcá **Permitir aplicaciones gráficas (X11)** en el equipo para usar la terminal clásica.
 
+### Fortinet: SSL o IPsec
+
+Fortinet retiró la VPN SSL de túnel en FortiOS 7.6.3. Si el cliente ya migró, usá **Fortinet IPsec**; **Fortinet SSL** sigue disponible para los que no.
+
+| Dato | Dónde está |
+|---|---|
+| Clave compartida (PSK) | La da el administrador del FortiGate. FortiClient la guarda, pero no la muestra |
+| Versión de IKE | IKEv2 por defecto. Marcá **Usar IKEv1** si así figura en FortiClient |
+| ID local | En *Más opciones*, si en FortiClient hay un *Local ID* |
+| Redes del cliente | Las que alcanza la VPN. Vacío envía todo por ella |
+
+El cifrado se negocia solo. No funciona si el FortiGate exige inicio de sesión por navegador (SAML), IPsec sobre TCP, *Network ID* o verificación del equipo.
+
 ### Doble factor
 
-En Fortinet SSL, marcá **Pide código de doble factor**. El código se pide en cada conexión y no se guarda.
+En Fortinet SSL e IPsec, marcá **Pide código de doble factor**. El código se pide en cada conexión y no se guarda.
 
 ## Mantenimiento
 
@@ -198,6 +211,8 @@ En Fortinet SSL, marcá **Pide código de doble factor**. El código se pide en 
 | No aparece una carpeta de red | Abrila antes en el explorador de archivos, para que el sistema tenga la sesión iniciada, o pegá su ruta completa |
 | "Hay que iniciar el asistente" | Tocá **Iniciarlo** y aceptá el aviso del navegador |
 | SSH avisa que cambió la identidad | Verificá con el cliente que el servidor se haya reinstalado. Si es así, **Editar** → *Olvidar la identidad del servidor* |
+| Fortinet IPsec no responde | Cambiá la versión de IKE y revisá el ID local |
+| Fortinet IPsec rechaza el código | El Hub lo envía pegado a la contraseña, como pide Fortinet para otros clientes. No sirve con códigos que llegan por correo |
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |

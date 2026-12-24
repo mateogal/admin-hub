@@ -20,7 +20,7 @@ const compose = (...a) => execFileSync('docker', ['compose', '-p', P, '-f', path
 async function clean() {
   const ids = (await docker('ps', '-aq', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)
   if (ids.length) await docker('rm', '-f', ...ids)
-  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-uso`).catch(() => {})
+  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-c`, `${P}-srv-uso`).catch(() => {})
   for (const n of (await docker('network', 'ls', '-q', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)) await docker('network', 'rm', n)
   await docker('network', 'rm', `${P}_default`).catch(() => {})
   if (existsSync(marker)) { const d = readFileSync(marker, 'utf8'); if (path.basename(d).startsWith('adminhub-lab-')) rmSync(d, { recursive: true, force: true }); rmSync(marker) }
@@ -47,7 +47,7 @@ await Promise.all([`${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:0000
 await docker('run', '-d', '--name', `${P}-srv-uso`, '--entrypoint', 'sleep', `${P}/driver-l2tp:000000000002`, '600')
 compose('up', '-d', '--no-build', '--wait')
 const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
-await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12')])
+await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12'), server('c', 'fortinet', 'EMPRESA F', '#1e3a8a')])
 
 let cookie = '', bad = 0
 const ok = (name, pass, extra = '') => { console.log(`${pass ? 'OK   ' : 'FALLA'} ${name} ${pass ? '' : extra}`); if (!pass) bad++ }
@@ -245,6 +245,30 @@ ok('cada cliente sale por su propio túnel', /dev wg0/.test(ra) && /dev ppp0/.te
 const probe = await Promise.all([docker('exec', `${P}-srv-a`, 'timeout', '3', 'bash', '-c', '</dev/tcp/10.88.0.2/4822').then(() => 'abierto', () => 'cerrado'), docker('exec', `${P}-srv-a`, 'timeout', '3', 'bash', '-c', '</dev/tcp/198.19.0.2/4822').then(() => 'abierto', () => 'cerrado')])
 ok('la red del cliente no llega al motor de sesiones', probe.every(p => p === 'cerrado'), probe.join())
 ok('los secretos no quedan en el contenedor', /^no/.test(await from(A, 'test -e /hub/cfg && echo si || echo no')) && !(await docker('inspect', `${P}-vpn-${B}`)).includes('lab-psk'))
+
+// Fortinet IPsec contra un FortiGate simulado, con las otras dos VPN conectadas y la misma IP remota.
+const fort = { host: '198.19.0.20', psk: 'lab-psk', username: 'tecnico', password: 'lab ipsec 1', routes: '192.168.1.0/24' }
+const f = await api('POST', '/clients', { name: 'Empresa F', devices: [dev[0], dev[2]], vpn: { driver: 'fortinet-ipsec', config: fort } })
+const F = f.json.id
+const dial = async (config, answers) => {
+  if (config) { const r = await edit(F, c => { c.vpn.config = { ...fort, ...config } }, { master: PASSWORD }); if (r.status !== 200) return r.text }
+  await api('POST', `/clients/${F}/connect`, { answers })
+  await plug(F, 'c', '198.19.0.20')
+  for (let i = 0; i < 400; i++) { const s = (await api('GET', '/status')).json[F]; if (s?.state === 'connected' || s?.state === 'error') return s.state + ' ' + (s.message ?? ''); await sleep(300) }
+}
+const v2 = await dial()
+const [rf, rdpF, sshF] = [await banner(F), await open(F, f.json.devices[0]), await open(F, f.json.devices[1])]
+ok('Fortinet IPsec con IKEv2', /^connected/.test(v2) && /SSH-.*dev ipsec0/s.test(rf) && rdpF === 'ok' && sshF === 'ok', [v2, rf, rdpF, sshF].join(' | '))
+ok('usa el DNS del FortiGate y no deja credenciales', /10\.77\.0\.1/.test(await from(F, 'cat /etc/resolv.conf')) && !/cfg|secret/.test(await from(F, 'ls /run/hub')))
+const old = { ikev1: 'true', use_otp: 'true', username: 'soporte1', password: 'lab-tecnico', local_id: 'soporte' }
+await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
+const v1 = await dial(old, { otp: '654321' })
+ok('Fortinet IPsec con IKEv1 y doble factor', /^connected/.test(v1) && /SSH-/.test(await banner(F)), v1)
+await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
+const wrong = await dial(null, { otp: '000000' })
+ok('explica si el FortiGate rechaza la clave', /^error .*rechazó el acceso/.test(wrong), wrong)
+await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`).catch(() => {})
+await api('DELETE', `/clients/${F}`)
 
 const c = await api('POST', '/clients', { name: 'Empresa C', devices: [], vpn: { driver: 'fortinet', config: { host: 'vpn.prueba.invalid', port: '443', username: 'u', password: 'p', use_otp: 'true' } } })
 const C = c.json.id

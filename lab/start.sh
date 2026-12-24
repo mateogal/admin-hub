@@ -1,5 +1,5 @@
 #!/bin/bash
-# ROLE=wireguard|l2tp  NAME="Empresa A"  COLOR=#hex
+# ROLE=wireguard|l2tp|fortinet  NAME="Empresa A"  COLOR=#hex
 set -eu
 ip addr add 192.168.1.10/32 dev lo
 cat > /home/tecnico/.xsession <<X
@@ -21,6 +21,38 @@ if [ "$ROLE" = wireguard ]; then
   ip link add wg0 type wireguard; wg setconf wg0 /tmp/wg.conf; ip addr add 10.88.0.1/24 dev wg0; ip link set wg0 up
   printf '[Interface]\nPrivateKey = %s\nAddress = 10.88.0.2/32\n\n[Peer]\nPublicKey = %s\nEndpoint = ENDPOINT:51820\nAllowedIPs = 192.168.1.0/24\n' "$c" "$(wg pubkey <<<"$s")" > /client.conf
   exec sleep infinity
+fi
+if [ "$ROLE" = fortinet ]; then
+  # Como un FortiGate: PSK + EAP en IKEv2; Aggressive + XAuth, Peer ID y otros grupos DH en IKEv1.
+  ip addr add 10.77.0.1/32 dev lo
+  cat > /etc/ipsec.conf <<C
+conn %default
+  left=%any
+  leftid=@fortigate
+  leftauth=psk
+  leftsubnet=0.0.0.0/0
+  right=%any
+  rightsourceip=10.77.0.10-10.77.0.20
+  rightdns=10.77.0.1
+  auto=add
+conn v2
+  keyexchange=ikev2
+  rightauth=eap-mschapv2
+  eap_identity=%identity
+  ike=aes256-sha256-ecp521!
+  esp=aes256-sha256-ecp521!
+conn v1
+  keyexchange=ikev1
+  aggressive=yes
+  rightid=@soporte
+  rightauth=psk
+  rightauth2=xauth
+  ike=aes128-sha256-modp1536!
+  esp=aes128-sha1-modp2048!
+C
+  printf ': PSK "lab-psk"\ntecnico : EAP "lab ipsec 1"\nsoporte1 : XAUTH "lab-tecnico654321"\n' > /etc/ipsec.secrets
+  printf 'charon {\n  i_dont_care_about_security_and_use_aggressive_mode_psk = yes\n}\n' > /etc/strongswan.d/lab.conf
+  exec ipsec start --nofork
 fi
 cat > /etc/ipsec.conf <<C
 conn l2tp

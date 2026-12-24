@@ -1,0 +1,146 @@
+#!/bin/bash
+set -euo pipefail
+. /hub/lib.sh
+umask 077
+server=$(resolve "$(cfg host)")
+pin_server "$server"
+quote() { sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+b64() { base64 -w0; }
+ikev1=$(cfg ikev1) id=$(cfg local_id | quote) user=$(cfg username | quote)
+
+# Interfaz propia del túnel. VTI y no XFRM: el kernel de Docker Desktop no trae XFRM.
+yo=$(ip -4 route get "$server" | grep -oP 'src \K\S+')
+ip link add ipsec0 type vti local "$yo" remote "$server" key 42 || die "Este sistema no tiene el módulo ip_vti"
+ip link set ipsec0 mtu 1360 up
+
+ALG=aes256-aes128-sha256-sha384-sha512-sha1
+# En IKEv1 cada combinación es una propuesta aparte.
+combinar() { # grupo DH, más hashes, más cifrados
+  local c h out=
+  for h in sha256 ${2:-} sha1; do for c in aes256 aes128 ${3:-}; do out+=,$c-$h${1:+-$1}; done; done
+  printf '%s' "${out:1}"
+}
+# La fase 2 puede exigir un grupo DH (PFS) distinto del de la fase 1, o ninguno.
+child() { # nombre, propuesta
+  cat <<C
+      $1 {
+        local_ts = 0.0.0.0/0
+        remote_ts = 0.0.0.0/0
+        esp_proposals = $2
+        mark_in = 42
+        mark_out = 42
+        rekey_time = 10h
+        dpd_action = clear
+        updown = /driver/dns
+      }
+C
+}
+conn() { # nombre, propuestas, opciones, segunda autenticación, hijos
+  cat <<C
+  $1 {
+    remote_addrs = $server
+    vips = 0.0.0.0
+    proposals = $2
+    dpd_delay = 20s
+    dpd_timeout = 60s
+    rekey_time = 23h
+    mobike = no
+    $3
+    remote {
+      auth = psk
+      id = %any
+    }
+$4
+    children {
+$5
+    }
+  }
+C
+}
+[ -z "$id" ] || id="id = \"$id\""
+{
+  echo "connections {"
+  if [ "$ikev1" = true ]; then
+    # En modo Aggressive solo se puede ofrecer un grupo DH por intento: se prueban los habituales.
+    modo="aggressive = yes"; [ "$(cfg main_mode)" != true ] || modo="aggressive = no"
+    login="    local-1 {
+      auth = psk
+      $id
+    }
+    local-2 {
+      auth = xauth
+      xauth_id = \"$user\"
+    }"
+    for g in modp2048 modp1536 ecp384 ecp521 modp1024; do
+      conn "$g" "$(combinar $g "sha512 sha384" 3des)" "version = 1
+    $modo" "$login" "$(for p in $g modp2048 modp1536 ecp384 ecp521; do [ $p = $g ] && [ -n "${visto:-}" ] || child "$g-$p" "$(combinar $p)"; visto=1; done; child "$g-sin" "$(combinar "")")"
+    done
+  else
+    DH=ecp384-ecp521-ecp256-modp2048-modp3072-modp4096-modp1536
+    conn ike2 "$ALG-$DH,aes256gcm16-aes128gcm16-prfsha384-prfsha256-$DH,chacha20poly1305-prfsha256-$DH" "version = 2" "    local {
+      auth = eap
+      $id
+      eap_id = \"$user\"
+    }" "$(child ike2-red "aes256-aes128-sha256-sha1-$DH,aes256-aes128-sha256-sha1,aes256gcm16-aes128gcm16-$DH,aes256gcm16-aes128gcm16,chacha20poly1305-$DH,chacha20poly1305")"
+  fi
+  echo "}"
+  # El código de doble factor va pegado a la contraseña: es como lo acepta un FortiGate sin FortiClient.
+  clave=0s$( { cfg password; cfg otp; } | b64)
+  echo "secrets {"
+  echo "  ike { secret = 0s$(cfg psk | b64) }"
+  echo "  eap { secret = $clave }"
+  echo "  xauth { secret = $clave }"
+  echo "}"
+} > $SECRET/swanctl.conf
+
+[ "$ikev1" != true ] || sed -i 's/retransmit_tries = .*/retransmit_tries = 3/; s/retransmit_timeout = .*/retransmit_timeout = 1.2/' /etc/strongswan.conf
+/usr/lib/ipsec/charon &
+trap 'swanctl --terminate --ike "*" --timeout 3 >/dev/null 2>&1 || true; kill %1 2>/dev/null; exit 0' TERM INT
+for _ in $(seq 40); do [ -S /var/run/charon.vici ] && break; sleep 0.25; done
+swanctl --load-all --noprompt --file $SECRET/swanctl.conf >$RT/carga.log 2>&1 || { grep -v "failed to load -" $RT/carga.log; die "Configuración inválida"; }
+
+LOG=$RT/ike.log
+iniciar() { swanctl --initiate --child "$1" --timeout 60 2>&1 | grep -v "failed to load -" | tee $LOG | sed 's/^\[[A-Z]*\] //' >/dev/null; grep -q "initiate completed successfully" $LOG; }
+paso() { grep -qE "$1" $LOG; }
+explicar() {
+  if paso "EAP_FAILURE|EAP method .* failed|XAuth authentication .* failed|EAP_MSCHAPV2 failed|AUTHENTICATION_FAILED|AUTH_FAILED"; then die "El FortiGate rechazó el acceso: revisá usuario, contraseña, código y clave compartida"
+  elif paso "MAC mismatched|HASH .*does not match|invalid HASH|decryption failed|could not decrypt"; then die "La clave compartida (PSK) no coincide"
+  elif paso "NO_PROPOSAL_CHOSEN|no proposal found"; then die "El FortiGate no aceptó el cifrado propuesto. Probá con $1 o revisá el ID local"
+  elif paso "giving up after|timeout"; then die "El FortiGate no respondió: revisá el servidor, la versión de IKE y el ID local"; fi
+  die "No se pudo conectar: mirá el registro"
+}
+
+if [ "$ikev1" = true ]; then
+  listo=
+  for g in modp2048 modp1536 ecp384 ecp521 modp1024; do
+    echo "Probando IKEv1 con $g"
+    if iniciar "$g-$g"; then listo=1; break; fi
+    # Si la fase 1 avanzó, el grupo es correcto: otro intento solo arriesgaría bloquear al usuario.
+    if paso "IKE_SA $g\[[0-9]+\] established"; then
+      paso "NO_PROPOSAL_CHOSEN" || explicar
+      for p in modp2048 modp1536 ecp384 ecp521 sin; do
+        [ $p != $g ] || continue
+        echo "Probando la fase 2 con $p"
+        if iniciar "$g-$p"; then listo=1; break; fi
+      done
+      break
+    fi
+    ! paso "parsed (AGGRESSIVE|ID_PROT) response .* (KE|HASH|ID)|parsed TRANSACTION" || explicar
+  done
+  [ -n "$listo" ] || explicar "IKEv2"
+else
+  iniciar ike2-red || explicar "IKEv1"
+fi
+
+add_routes ipsec0 "$(cfg routes)"
+dns=$(cfg dns); [ -n "$dns" ] || dns=$(cat $RT/dns 2>/dev/null || true)
+set_dns "$dns"
+touch $RT/up
+echo "VPN Fortinet IPsec conectada"
+# Al renovar las claves, la IP puede faltar un instante: se da por cortada tras 10 segundos.
+fallas=0
+while [ $fallas -lt 5 ] && kill -0 %1 2>/dev/null; do
+  if ip -4 addr show ipsec0 | grep -q "inet "; then fallas=0; else fallas=$((fallas + 1)); fi
+  sleep 2 & wait $! || true
+done
+die "Se cortó la conexión con el FortiGate"

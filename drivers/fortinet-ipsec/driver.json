@@ -1,0 +1,21 @@
+{
+  "name": "Fortinet IPsec",
+  "description": "FortiGate / FortiClient (VPN IPsec)",
+  "order": 11,
+  "sysctls": { "net.ipv4.conf.default.disable_policy": "1", "net.ipv4.conf.default.rp_filter": "0" },
+  "fields": [
+    { "key": "host", "label": "Servidor", "type": "text", "required": true, "placeholder": "vpn.cliente.com" },
+    { "key": "psk", "label": "Clave compartida (PSK)", "type": "password", "secret": true, "required": true },
+    { "key": "username", "label": "Usuario", "type": "text", "required": true },
+    { "key": "password", "label": "Contraseña", "type": "password", "secret": true, "required": true },
+    { "key": "routes", "label": "Redes del cliente", "type": "text", "placeholder": "192.168.1.0/24, 10.0.0.0/16",
+      "help": "Vacío = todo el tráfico de este cliente va por su VPN." },
+    { "key": "ikev1", "label": "Usar IKEv1 (FortiGate configurados hace años)", "type": "checkbox" },
+    { "key": "use_otp", "label": "Pide código de doble factor", "type": "checkbox" },
+    { "key": "otp", "label": "Código de doble factor", "type": "text", "ask": true, "askIf": "use_otp" },
+    { "key": "local_id", "label": "ID local", "type": "text", "advanced": true, "help": "En FortiClient: Fase 1 → Local ID. En el FortiGate: Peer ID." },
+    { "key": "main_mode", "label": "IKEv1 en modo Main (por defecto, Aggressive)", "type": "checkbox", "advanced": true },
+    { "key": "dns", "label": "DNS del cliente", "type": "text", "advanced": true, "placeholder": "192.168.1.1 empresa.local",
+      "help": "Vacío = el que indique el FortiGate." }
+  ]
+}

@@ -9,7 +9,7 @@ Creá una carpeta en `drivers/` (minúsculas, números y guiones). Aparece en el
 | `connect` | Conecta y queda en primer plano. Si termina, la VPN se considera caída |
 | `status` | Devuelve 0 cuando el túnel está activo; lo usa el `HEALTHCHECK` |
 
-El ejemplo más corto es [`drivers/fortinet`](../drivers/fortinet).
+El ejemplo más corto es [`drivers/fortinet`](../drivers/fortinet). Para algo basado en IPsec, partí de [`drivers/fortinet-ipsec`](../drivers/fortinet-ipsec): usa strongSwan con una interfaz VTI, así `add_routes` funciona igual que en los demás.
 
 ## driver.json
 

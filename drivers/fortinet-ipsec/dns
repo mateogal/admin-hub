@@ -1,0 +1,4 @@
+#!/bin/bash
+# Lo llama strongSwan: anota los DNS que indicó el FortiGate.
+case ${PLUTO_VERB:-} in up-*) for v in ${!PLUTO_DNS4_*}; do printf '%s ' "${!v}"; done > /run/hub/dns ;; esac
+exit 0
