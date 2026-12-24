@@ -8,8 +8,9 @@ RUN npm run check && npm run build && npm prune --omit=dev
 FROM node:24-bookworm-slim
 WORKDIR /app
 # ssh-keygen: genera las claves SSH dentro del Hub
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
-ENV NODE_ENV=production
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
+# NODE_BASE: la etiqueta de FROM, para saber si hay una versión nueva
+ENV NODE_ENV=production NODE_BASE=24-bookworm-slim
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./

@@ -14,6 +14,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Asistente de Windows con enlaces reales; el de Linux, en un contenedor Debian con programas simulados.
 - Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
 - Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
+- Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): repositorio, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar
@@ -24,6 +25,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Linux nativo y macOS.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
 - Telnet.
+- Detección de una versión nueva de `guacd` o de Node cuando exista (se probó solo que hoy no hay).
 - El asistente en un escritorio Linux real, y su apertura desde el navegador en Windows (se probó llamándolo directamente).
 - Claves RSA 4096 contra un servidor antiguo.
 

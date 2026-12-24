@@ -54,9 +54,47 @@ recorrer() {
   if [ "${s[0]}" = 124 ] || [ "${s[0]}" = 141 ]; then echo '!'; fi
 }
 
-# Atiende al Hub mientras la web está en uso: lista carpetas y muestra documentos. No escribe ni copia nada.
+# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
+anterior=''
+en_git() {
+  GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-$(git -C "$proyecto" config core.sshCommand || echo ssh -oBatchMode=yes)} \
+    git -C "$proyecto" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 "$@" 2>/dev/null
+}
+en_compose() { (cd "$proyecto" && docker compose "$@" 2>&1); }
+version() {
+  command -v git >/dev/null || { printf 'x\tsin-git\n'; return; }
+  en_git log -1 --format='v%x09%h%x09%ct' || { printf 'x\tsin-repo\n'; return; }
+  en_git rev-parse '@{u}' >/dev/null || { printf 'x\tsin-remoto\n'; return; }
+  en_git fetch -q || { printf 'x\tsin-acceso\n'; return; }
+  en_git log -n 50 --format='c%x09%h%x09%ct%x09%s' 'HEAD..@{u}'
+}
+descargar() {
+  anterior=$(en_git rev-parse HEAD)
+  if en_git merge -q --ff-only '@{u}' >/dev/null; then salida=$(en_git log -1 --format='v%x09%h%x09%ct'); else anterior=''; salida=$'x\tno-avanza'; fi
+}
+# --keep conserva los cambios locales y se detiene si los pisaría.
+revertir() { if [ -n "$anterior" ]; then en_git reset -q --keep "$anterior"; anterior=''; fi; }
+construir() { # renovar
+  local imagen; imagen=$(config HUB_PREFIX adminhub)/hub
+  docker tag "$(docker inspect -f '{{.Image}}' "$(en_compose ps -q hub)")" "$imagen:anterior" >/dev/null 2>&1
+  if salida=$(en_compose build ${1:+--pull --no-cache} hub); then salida=ok
+  else salida=$'x\t'$(tail -n 12 <<<"$salida"); revertir; docker tag "$imagen:anterior" "$imagen:latest"; docker rmi "$imagen:anterior"; fi >/dev/null 2>&1
+}
+reiniciar() { # actualización
+  local imagen; imagen=$(config HUB_PREFIX adminhub)/hub
+  export HUB_VERSION HUB_UPDATE=$1:ok; HUB_VERSION=$(en_git log -1 --format=%h)
+  if ! en_compose up -d --no-build --wait --wait-timeout 90; then
+    revertir; HUB_UPDATE=$1:error; HUB_VERSION=$(en_git log -1 --format=%h)
+    docker tag "$imagen:anterior" "$imagen:latest"
+    en_compose up -d --no-build --wait --wait-timeout 90
+  fi
+  docker rmi "$imagen:anterior"
+}
+
+# Atiende al Hub mientras la web está en uso: lista carpetas, muestra documentos y lo actualiza cuando se lo piden.
+# En las carpetas de documentos no escribe ni copia nada.
 servicio() { # clave
-  local url=http://127.0.0.1:$puerto_hub/api/assistant fallas=0 codigo ruta accion id error
+  local url=http://127.0.0.1:$puerto_hub/api/assistant fallas=0 codigo ruta accion id error salida
   local pedir=(curl -sS --noproxy '*' -X POST -H "X-AdminHub-Asistente: $1" -H 'Content-Type: application/octet-stream')
   while [ $fallas -lt 10 ]; do
     if ! texto=$("${pedir[@]}" -m 40 -w '\nhttp=%{http_code}\n' "$url/next" 2>/dev/null); then fallas=$((fallas + 1)); sleep 1; continue; fi
@@ -65,6 +103,18 @@ servicio() { # clave
     [ "$codigo" = 200 ] || return 0   # el Hub lo dio por terminado
     id=$(dato id); accion=$(dato accion); error=''
     [[ $id =~ ^[0-9a-f]{16}$ ]] || return 1
+    case $accion in
+      version | descargar | revertir | instalar)
+        salida=''
+        case $accion in
+          version) salida=$(version) ;;
+          instalar) if [[ $(dato actualizacion) =~ ^[0-9a-f]{16}$ ]]; then construir "$(dato renovar)"; fi ;;
+          *) $accion ;;
+        esac
+        "${pedir[@]}" --data-binary "@-" "$url/result/$id" <<<"$salida" >/dev/null 2>&1
+        if [ "$accion$salida" = instalarok ]; then reiniciar "$(dato actualizacion)" >/dev/null 2>&1; return 0; fi
+        continue ;;
+    esac
     ruta=$(ruta_doc "$(dato raiz)" "$(dato ruta)") || error=no-existe
     if [ "$accion" != raices ] && [ -z "$error" ]; then
       if [ ! -e "$ruta" ]; then error=no-existe

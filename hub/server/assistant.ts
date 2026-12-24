@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as launch from './launch.ts'
 import { HttpError } from './types.ts'
 
-interface Job { id: string; text: string; resolve: (r: IncomingMessage) => void; reject: (e: Error) => void }
+interface Job { id: string; text: string; long: boolean; resolve: (r: IncomingMessage) => void; reject: (e: Error) => void }
 const IDLE = 30 * 60_000
 const ERRORS: Record<string, [number, string]> = {
   'no-existe': [404, 'No se encontró esa carpeta o archivo'],
@@ -20,7 +20,7 @@ const queue: Job[] = []
 const running = new Map<string, Job>()
 let sending = 0
 
-export const connected = () => !!current && (!!waiting || sending > 0 || Date.now() - lastSeen < (running.size ? 90_000 : 5000))
+export const connected = () => !!current && (!!waiting || sending > 0 || [...running.values()].some(j => j.long) || Date.now() - lastSeen < (running.size ? 90_000 : 5000))
 
 /** Pase para poner en marcha el asistente. Reemplaza al anterior cuando empieza a preguntar. */
 export function start() {
@@ -61,7 +61,7 @@ export function poll(key: string, res: ServerResponse) {
 /** El asistente responde. El contenido pasa directo a quien lo pidió, sin guardarse. */
 export function answer(key: string, id: string, req: IncomingMessage, res: ServerResponse) {
   if (!current || key !== current) { res.writeHead(410).end(); return }
-  lastSeen = Date.now()
+  lastSeen = lastUse = Date.now()
   sending++
   req.on('end', () => { res.writeHead(204).end() })
   req.on('close', () => { sending--; lastSeen = Date.now() })
@@ -74,19 +74,19 @@ export function answer(key: string, id: string, req: IncomingMessage, res: Serve
   } else job.resolve(req)
 }
 
-export function ask(accion: string, raiz = '', ruta = '', seconds = 20): Promise<IncomingMessage> {
+export function ask(accion: string, raiz = '', ruta = '', seconds = 20, extra: Record<string, string> = {}): Promise<IncomingMessage> {
   lastUse = Date.now()
-  if (!connected()) return Promise.reject(new HttpError(424, 'Para ver las carpetas hace falta el asistente'))
+  if (!connected()) return Promise.reject(new HttpError(424, 'Hace falta el asistente'))
   return new Promise((resolve, reject) => {
     const id = randomBytes(8).toString('hex')
-    const text = Object.entries({ id, accion, raiz, ruta }).map(([k, v]) => `${k}=${v.replace(/[\r\n]/g, ' ')}\n`).join('')
+    const text = Object.entries({ id, accion, raiz, ruta, ...extra }).map(([k, v]) => `${k}=${v.replace(/[\r\n]/g, ' ')}\n`).join('')
     const timer = setTimeout(() => {
       const i = queue.findIndex(j => j.id === id)
       if (i >= 0) queue.splice(i, 1)
       running.delete(id)
-      reject(new HttpError(504, 'Esa ubicación tarda demasiado en responder'))
+      reject(new HttpError(504, seconds > 60 ? 'El asistente tardó demasiado en responder' : 'Esa ubicación tarda demasiado en responder'))
     }, seconds * 1000)
-    queue.push({ id, text, resolve: r => { clearTimeout(timer); resolve(r) }, reject: e => { clearTimeout(timer); reject(e) } })
+    queue.push({ id, text, long: seconds > 60, resolve: r => { clearTimeout(timer); resolve(r) }, reject: e => { clearTimeout(timer); reject(e) } })
     deliver()
   })
 }

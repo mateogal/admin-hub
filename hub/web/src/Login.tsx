@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { api } from './api.ts'
+import { forgetUpdate } from './Updates.tsx'
 
-export function Login({ initialized, onDone }: { initialized: boolean; onDone: () => void }) {
+export function Login({ initialized, notice, onDone }: { initialized: boolean; notice: string; onDone: () => void }) {
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
@@ -11,13 +12,14 @@ export function Login({ initialized, onDone }: { initialized: boolean; onDone: (
     e.preventDefault()
     if (!initialized && password !== repeat) return setError('Las contraseñas no coinciden')
     setBusy(true); setError('')
-    try { await api('POST', initialized ? '/login' : '/setup', { password }); onDone() }
+    try { await api('POST', initialized ? '/login' : '/setup', { password }); forgetUpdate(); onDone() }
     catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return (
     <main className="login">
       <form onSubmit={submit}>
         <h1>Admin Hub</h1>
+        {notice && <p className="done" role="status">{notice}</p>}
         <p className="muted">{initialized
           ? 'Ingresá tu contraseña maestra.'
           : 'Creá tu contraseña maestra. Cifra todos los datos y no se puede recuperar si la perdés.'}</p>

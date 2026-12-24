@@ -37,8 +37,8 @@ async function context(dir: string) {
 
 const has = (docker: Docker, image: string) => docker.getImage(image).inspect().then(i => i, () => null)
 
-async function build(docker: Docker, pack: tar.Pack, tag: string, labels: Record<string, string>) {
-  const stream = await docker.buildImage(pack as unknown as NodeJS.ReadableStream, { t: tag, labels, rm: true })
+async function build(docker: Docker, pack: tar.Pack, tag: string, labels: Record<string, string>, fresh: { nocache?: boolean; pull?: boolean } = {}) {
+  const stream = await docker.buildImage(pack as unknown as NodeJS.ReadableStream, { t: tag, labels, rm: true, ...fresh } as Docker.ImageBuildOptions)
   await follow(docker, stream)
 }
 
@@ -82,12 +82,45 @@ export function x11Image(docker: Docker): Promise<string> {
   return run
 }
 
+const X11 = 'x11'
+async function tags() {
+  const base = (await context(`${DIR}/_base`)).hash
+  const all = [{ id: X11, label: 'Consola SSH', tag: x11Tag((await context(`${DIR}/_x11`)).hash) }]
+  for (const d of await list()) all.push({ id: d.id, label: /VPN/.test(d.name) ? d.name : `VPN ${d.name}`, tag: driverTag(d.id, base, (await context(`${DIR}/${d.id}`)).hash) })
+  return all
+}
+
+/** Imágenes que este Hub ya construyó alguna vez. `current`: está la que corresponde a los archivos actuales. */
+export async function installed(docker: Docker) {
+  const have = (await docker.listImages()).flatMap(i => i.RepoTags ?? [])
+  return (await tags()).map(t => ({ ...t, current: have.includes(t.tag) })).filter(t => have.some(h => h.startsWith(t.tag.split(':')[0] + ':')))
+}
+
+/** Deja al día las imágenes indicadas. Las de `renew` se construyen de cero, para traer paquetes nuevos. */
+export function refresh(docker: Docker, ids: string[], renew: Set<string>, step: (label: string, i: number, n: number) => void): Promise<void> {
+  const run = queue.then(async () => {
+    const have = (await docker.listImages()).flatMap(i => i.RepoTags ?? [])
+    const todo = (await tags()).filter(t => ids.includes(t.id) && (renew.has(t.id) || !have.includes(t.tag)))
+    const base = await context(`${DIR}/_base`)
+    const renewBase = todo.some(t => t.id !== X11 && renew.has(t.id))
+    if (renewBase || (todo.some(t => t.id !== X11) && (await has(docker, BASE))?.Config.Labels?.['adminhub.hash'] !== base.hash)) {
+      step('la base de las VPN', 1, todo.length + 1)
+      await build(docker, base.pack, BASE, { 'adminhub.hash': base.hash }, renewBase ? { nocache: true, pull: true } : {})
+    }
+    for (const [i, t] of todo.entries()) {
+      step(t.label, i + 2, todo.length + 1)
+      const { pack } = await context(`${DIR}/${t.id === X11 ? '_x11' : t.id}`)
+      await build(docker, pack, t.tag, {}, renew.has(t.id) ? { nocache: true, pull: t.id === X11 } : {})
+    }
+  })
+  queue = run.catch(() => {})
+  return run
+}
+
 /** Borra las versiones viejas de las imágenes del Hub. Las que usa algún contenedor quedan para la próxima. */
 export function prune(docker: Docker): Promise<void> {
   const run = queue.then(async () => {
-    const base = (await context(`${DIR}/_base`)).hash
-    const keep = new Set([x11Tag((await context(`${DIR}/_x11`)).hash)])
-    for (const d of await list()) keep.add(driverTag(d.id, base, (await context(`${DIR}/${d.id}`)).hash))
+    const keep = new Set((await tags()).map(t => t.tag))
     const used = new Set((await docker.listContainers({ all: true })).flatMap(c => [c.Image, c.ImageID]))
     const remove = (ref: string) => docker.getImage(ref).remove().then(() => 1, e => {
       if (![404, 409].includes(e?.statusCode)) throw e
@@ -107,6 +140,6 @@ export function prune(docker: Docker): Promise<void> {
   return run
 }
 
-export async function pull(docker: Docker, ref: string) {
-  if (!(await has(docker, ref))) await follow(docker, await docker.pull(ref))
+export async function pull(docker: Docker, ref: string, renew = false) {
+  if (renew || !(await has(docker, ref))) await follow(docker, await docker.pull(ref))
 }

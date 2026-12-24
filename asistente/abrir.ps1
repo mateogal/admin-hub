@@ -98,7 +98,68 @@ function Get-Tree([string]$Dir) {
   $sb.ToString()
 }
 
-# Atiende al Hub mientras la web está en uso: lista carpetas y muestra documentos. No escribe ni copia nada.
+# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
+$script:anterior = ''
+function Invoke-Tool([string]$Programa, [string[]]$Argumentos) {
+  $ErrorActionPreference = 'Continue'   # los avisos por stderr no son errores
+  Push-Location -LiteralPath $proyecto
+  try { $o = @(& $Programa @Argumentos 2>&1 | ForEach-Object { "$_" }); $script:codigo = $LASTEXITCODE; $o -join "`n" } finally { Pop-Location }
+}
+function Invoke-Git([string[]]$Argumentos) {
+  Invoke-Tool $git (@('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30') + $Argumentos)
+}
+function Initialize-Update {
+  try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+  $script:git = Find-Program @('git.exe', 'C:\Program Files\Git\cmd\git.exe')
+  $script:docker = Find-Program @('docker.exe', 'C:\Program Files\Docker\Docker\resources\bin\docker.exe')
+  $script:imagen = "$(if ($config.HUB_PREFIX) { $config.HUB_PREFIX } else { 'adminhub' })/hub"
+  $env:GIT_TERMINAL_PROMPT = '0'; $env:GCM_INTERACTIVE = 'never'
+  if ($git -and -not $env:GIT_SSH_COMMAND) {
+    $ssh = Invoke-Git @('config', 'core.sshCommand')
+    $env:GIT_SSH_COMMAND = if ($ssh) { $ssh } else { 'ssh -oBatchMode=yes' }
+  }
+}
+function Get-Version {
+  if (-not $git) { return "x`tsin-git" }
+  $v = Invoke-Git @('log', '-1', '--format=v%x09%h%x09%ct'); if ($codigo) { return "x`tsin-repo" }
+  [void](Invoke-Git @('rev-parse', '@{u}')); if ($codigo) { return "$v`nx`tsin-remoto" }
+  [void](Invoke-Git @('fetch', '-q')); if ($codigo) { return "$v`nx`tsin-acceso" }
+  "$v`n$(Invoke-Git @('log', '-n', '50', '--format=c%x09%h%x09%ct%x09%s', 'HEAD..@{u}'))"
+}
+function Update-Code {
+  $antes = Invoke-Git @('rev-parse', 'HEAD')
+  [void](Invoke-Git @('merge', '-q', '--ff-only', '@{u}')); if ($codigo) { return "x`tno-avanza" }
+  $script:anterior = $antes
+  Invoke-Git @('log', '-1', '--format=v%x09%h%x09%ct')
+}
+# --keep conserva los cambios locales y se detiene si los pisaría.
+function Undo-Code { if ($anterior) { [void](Invoke-Git @('reset', '-q', '--keep', $anterior)); $script:anterior = '' } }
+function Build-Hub([string]$Renovar) {
+  $id = Invoke-Tool $docker @('compose', 'ps', '-q', 'hub')
+  $actual = Invoke-Tool $docker @('inspect', '-f', '{{.Image}}', $id)
+  [void](Invoke-Tool $docker @('tag', $actual, "${imagen}:anterior"))
+  $o = Invoke-Tool $docker (@('compose', 'build') + $(if ($Renovar) { @('--pull', '--no-cache') }) + @('hub'))
+  if (-not $codigo) { return 'ok' }
+  Undo-Code
+  [void](Invoke-Tool $docker @('tag', "${imagen}:anterior", "${imagen}:latest"))
+  [void](Invoke-Tool $docker @('rmi', "${imagen}:anterior"))
+  "x`t" + ((($o -split "`n") | Select-Object -Last 12) -join "`n")
+}
+function Restart-Hub([string]$Id) {
+  $subir = @('compose', 'up', '-d', '--no-build', '--wait', '--wait-timeout', '90')
+  $env:HUB_VERSION = Invoke-Git @('log', '-1', '--format=%h'); $env:HUB_UPDATE = "${Id}:ok"
+  [void](Invoke-Tool $docker $subir)
+  if ($codigo) {
+    Undo-Code
+    $env:HUB_VERSION = Invoke-Git @('log', '-1', '--format=%h'); $env:HUB_UPDATE = "${Id}:error"
+    [void](Invoke-Tool $docker @('tag', "${imagen}:anterior", "${imagen}:latest"))
+    [void](Invoke-Tool $docker $subir)
+  }
+  [void](Invoke-Tool $docker @('rmi', "${imagen}:anterior"))
+}
+
+# Atiende al Hub mientras la web está en uso: lista carpetas, muestra documentos y lo actualiza cuando se lo piden.
+# En las carpetas de documentos no escribe ni copia nada.
 function Start-DocsService([string]$Clave) {
   $fallas = 0
   while ($fallas -lt 10) {
@@ -115,11 +176,18 @@ function Start-DocsService([string]$Clave) {
     if (-not $texto) { continue }
     $t = @{}
     foreach ($linea in $texto -split "`n") { $k, $v = $linea -split '=', 2; if ($k) { $t[$k] = $v } }
-    $origen = $null
+    $origen = $null; $salida = ''
     try {
       $p = New-HubRequest "result/$($t.id)" $Clave
       try {
         if ($t.accion -eq 'raices') { $salida = Get-Places }
+        elseif ($t.accion -in 'version', 'descargar', 'revertir', 'instalar') {
+          Initialize-Update
+          if ($t.accion -eq 'version') { $salida = Get-Version }
+          elseif ($t.accion -eq 'descargar') { $salida = Update-Code }
+          elseif ($t.accion -eq 'revertir') { Undo-Code }
+          elseif ($t.actualizacion -match '^[0-9a-f]{16}$') { $salida = Build-Hub $t.renovar }
+        }
         else {
           $ruta = Resolve-Doc $t.raiz $t.ruta
           if ($t.accion -eq 'listar') { $salida = Get-Listing $ruta }
@@ -139,6 +207,7 @@ function Start-DocsService([string]$Clave) {
       $destino = $p.GetRequestStream(); $origen.CopyTo($destino); $destino.Close()
       $p.GetResponse().Close()
     } catch { } finally { if ($origen) { $origen.Dispose() } }
+    if ($t.accion -eq 'instalar' -and $salida -eq 'ok') { Restart-Hub $t.actualizacion; return }
   }
 }
 

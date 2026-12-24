@@ -193,9 +193,25 @@ En Fortinet SSL e IPsec, marcá **Pide código de doble factor**. El código se 
 
 ## Mantenimiento
 
+### Actualizar
+
+Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo nuevo. Tocá **Actualizar** y el Hub hace todo.
+
+| Qué detecta | Cada cuánto |
+|---|---|
+| Cambios en el repositorio | 6 horas, mientras el asistente está en uso |
+| Versiones nuevas de Node y `guacd`, y paquetes de Debian de cada imagen | 24 horas |
+
+- Necesita el [asistente](#asistente-para-programas-y-documentos), Git y que hayas instalado con `git clone`. El asistente usa tu sesión de Git, así que sirve con repositorios privados.
+- Las VPN siguen conectadas; cada una usa su imagen nueva la próxima vez que la conectes. Las sesiones abiertas se cierran si el Hub se reinicia.
+- Si la versión nueva no se puede construir o no arranca, vuelve sola a la anterior.
+- Tus cambios locales se conservan. Si chocan con la versión nueva, avisa y no toca nada.
+
+### Otras tareas
+
 | Tarea | Comando |
 |---|---|
-| Actualizar | `git pull` y después `docker compose up -d --build` |
+| Actualizar a mano | `git pull` y después `docker compose up -d --build` |
 | Ver el registro del Hub | `docker compose logs -f` |
 | Detener el Hub | `docker compose down` (desconectá antes las VPN desde la web) |
 
@@ -213,6 +229,7 @@ En Fortinet SSL e IPsec, marcá **Pide código de doble factor**. El código se 
 | SSH avisa que cambió la identidad | Verificá con el cliente que el servidor se haya reinstalado. Si es así, **Editar** → *Olvidar la identidad del servidor* |
 | Fortinet IPsec no responde | Cambiá la versión de IKE y revisá el ID local |
 | Fortinet IPsec rechaza el código | El Hub lo envía pegado a la contraseña, como pide Fortinet para otros clientes. No sirve con códigos que llegan por correo |
+| La actualización no puede consultar el repositorio | Ejecutá `git pull` una vez en la carpeta del proyecto, para iniciar la sesión de Git |
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |
@@ -226,7 +243,7 @@ En Fortinet SSL e IPsec, marcá **Pide código de doble factor**. El código se 
 - Cambiar el destino de una clave guardada exige la contraseña maestra, para que nadie la desvíe a otro servidor.
 - Las claves se borran del contenedor de la VPN apenas conecta. Las claves SSH pasan a un agente, que firma pero no las entrega.
 - SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
-- Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. El asistente termina al bloquear o tras 30 minutos sin uso.
+- Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al bloquear o tras 30 minutos sin uso.
 - Mientras usás **En el PC** o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
 
 **Límite**: para iniciar sesión sola, la clave tiene que descifrarse en la memoria del Hub mientras está desbloqueado. Quien ya sea administrador de tu PC en ese momento (o un virus con ese permiso) podría extraerla; ningún programa puede impedirlo. Con el Hub bloqueado por reinicio, solo queda el archivo cifrado. Usá una contraseña maestra larga y cifrá el disco con BitLocker o LUKS.

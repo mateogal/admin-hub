@@ -2,7 +2,7 @@ name: admin-hub
 services:
   hub:
     build: ./hub
-    image: adminhub/hub
+    image: ${HUB_PREFIX:-adminhub}/hub
     restart: unless-stopped
     ports:
       # Solo accesible desde este equipo. No lo expongas a la red: el Hub controla Docker.
@@ -13,6 +13,9 @@ services:
       HUB_PREFIX: ${HUB_PREFIX:-adminhub}
       HUB_SUBNET_BASE: ${HUB_SUBNET_BASE:-198.18.0.0}
       NATIVE_PORTS: ${NATIVE_PORTS:-8430-8449}
+      # Los completa el asistente al actualizar desde la web
+      HUB_VERSION: ${HUB_VERSION:-}
+      HUB_UPDATE: ${HUB_UPDATE:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DATA_DIR:-./data}:/data

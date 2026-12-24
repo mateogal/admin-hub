@@ -40,7 +40,7 @@ writeFileSync(path.join(dir, 'docs/Empresa A/Redes/Contrato año 2026.docx'), 'x
 writeFileSync(path.join(dir, 'docs/Empresa A/Redes/instalador.exe'), 'x')
 writeFileSync(path.join(dir, 'docs/secreto.txt'), 'fuera de la carpeta del cliente')
 env = { ...env, HUB_PORT: '8421', HUB_PREFIX: P, HUB_SUBNET_BASE: '198.19.0.0', NATIVE_PORTS: '8460-8479', DATA_DIR: path.join(dir, 'data') }
-await Promise.all([docker('build', '-q', '-t', 'adminhub/lab', path.join(root, 'lab')), docker('build', '-q', '-t', 'adminhub/hub', path.join(root, 'hub'))])
+await Promise.all([docker('build', '-q', '-t', 'adminhub/lab', path.join(root, 'lab')), docker('build', '-q', '-t', `${P}/hub`, path.join(root, 'hub'))])
 // Imágenes viejas simuladas: una en desuso, una en uso y una de otro proyecto.
 execFileSync('docker', ['build', '-q', '-t', `${P}/driver-wireguard:000000000001`, '-'], { input: 'FROM scratch\nLABEL prueba=1\n', stdio: ['pipe', 'ignore', 'inherit'] })
 await Promise.all([`${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:000000000003`].map(t => docker('tag', 'adminhub/lab', t)))

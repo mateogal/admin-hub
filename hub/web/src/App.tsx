@@ -5,16 +5,22 @@ import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog } from './Native.tsx'
 import { Session } from './Session.tsx'
+import { Updates, updateResult } from './Updates.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export const tint = (hue = 0) => ({ '--h': hue }) as CSSProperties
 
 export function App() {
-  const [session, setSession] = useState<{ initialized: boolean; authed: boolean } | null>(null)
+  const [session, setSession] = useState<{ initialized: boolean; authed: boolean; boot: string; update: string } | null>(null)
+  const boot = useRef('')
   const [down, setDown] = useState(false)
   const check = useCallback(() => {
-    api('GET', '/session').then(s => { setSession(s); setDown(false) }, () => setDown(true))
+    api('GET', '/session').then(s => {
+      // El Hub se reinició: puede haber cambiado también la web.
+      if (boot.current && s.boot !== boot.current) { location.reload(); return }
+      boot.current = s.boot; setSession(s); setDown(false)
+    }, () => setDown(true))
   }, [])
   useEffect(() => {
     check()
@@ -23,7 +29,7 @@ export function App() {
   }, [check])
   if (down) return <main className="login"><form onSubmit={e => { e.preventDefault(); check() }}><h1>El Hub no responde</h1><p className="muted">Revisá que Docker esté encendido.</p><button className="primary">Reintentar</button></form></main>
   if (!session) return null
-  return session.authed ? <Hub onLogout={check} /> : <Login initialized={session.initialized} onDone={check} />
+  return session.authed ? <Hub onLogout={check} /> : <Login initialized={session.initialized} notice={updateResult(session.update)} onDone={check} />
 }
 
 function Hub({ onLogout }: { onLogout: () => void }) {
@@ -194,6 +200,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
             {!shown.length && query && <li className="muted pad">Nada coincide con “{query}”.</li>}
           </ul>
           <footer>
+            <Updates sessions={tabs.filter(t => t.kind === 'session').length} onError={fail} />
             <button className="primary" onClick={() => setEditing('new')}>Nuevo cliente</button>
             <button className="ghost" onClick={async () => { await api('POST', '/logout', {}).catch(fail); onLogout() }}>Bloquear</button>
           </footer>

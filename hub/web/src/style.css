@@ -48,7 +48,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .home { display: grid; grid-template-columns: 270px minmax(0, 1fr); }
 aside { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; padding: 12px; border-right: 1px solid var(--line); min-height: 0; }
 aside ul { overflow-y: auto; }
-aside footer { display: flex; gap: 6px; } aside footer .primary { flex: 1; }
+aside footer { display: flex; gap: 6px; } aside footer > .primary { flex: 1; }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 8px 10px; }
 .row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .row small { color: var(--muted); }
 .row.on { background: var(--raise); font-weight: 600; }
@@ -121,3 +121,6 @@ details summary { cursor: pointer; color: var(--muted); } details[open] summary 
 .picker .files li > span { display: block; padding: 7px 4px; } .picker .bar { padding: 0; border: 0; } .picker .bar > span { margin-right: auto; align-self: center; }
 .folder { display: flex; align-items: center; gap: 12px; } .folder > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .folder small { display: block; margin-top: 2px; }
 .source { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; } .source small { flex-basis: 100%; overflow-wrap: anywhere; } .source .link { padding: 0; }
+aside footer { flex-wrap: wrap; } .updates { flex: 1 0 100%; border-color: transparent; background: none; color: var(--muted); font-size: 13px; padding: 4px; } .updates.new { border-color: var(--accent); color: var(--accent); padding: 6px; }
+.dialog h3 { margin: 0 0 4px; font-size: 14px; } .news { max-height: 200px; overflow-y: auto; } .news li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .news small { display: block; color: var(--muted); }
+.dialog .error { white-space: pre-wrap; overflow-wrap: anywhere; } .done { padding: 9px 12px; border-radius: 7px; background: var(--raise); }

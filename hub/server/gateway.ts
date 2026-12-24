@@ -7,9 +7,9 @@ import * as drivers from './drivers.ts'
 import { closeTunnels } from './tunnels.ts'
 import { HttpError, type Client, type Device, type VpnStatus } from './types.ts'
 
-const docker = new Docker()
-const PREFIX = process.env.HUB_PREFIX ?? 'adminhub'
-const GUACD = 'guacamole/guacd:1.6.0'
+export const docker = new Docker()
+export const PREFIX = process.env.HUB_PREFIX ?? 'adminhub'
+export const GUACD = 'guacamole/guacd:1.6.0'
 const LABEL = `${PREFIX}.client`
 
 // 198.18.0.0/15 está reservado para pruebas: no choca con redes reales de clientes.
@@ -289,7 +289,7 @@ export async function logs(id: string): Promise<string> {
 }
 
 /** Quita la cabecera de 8 bytes que Docker agrega a cada bloque. */
-function demux(b: Buffer) {
+export function demux(b: Buffer) {
   let text = ''
   for (let i = 0; i + 8 <= b.length;) { const n = b.readUInt32BE(i + 4); text += b.toString('utf8', i + 8, i + 8 + n); i += 8 + n }
   return text

@@ -30,6 +30,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | Los documentos nunca se descargan | Se abre siempre el original. La vista rápida usa `no-store` |
 | El plugin se construye en la primera conexión | Agregar una VPN es agregar una carpeta |
 | Se borran solas las imágenes viejas | Al iniciar y tras cada conexión. Solo las del Hub (`<prefijo>/driver-*`, `<prefijo>/x11` y restos con la etiqueta `adminhub.hash`), nunca las que están en uso |
+| La actualización la ejecuta el asistente | El Hub no puede recrear su propio contenedor ni tiene la sesión de Git del usuario |
 
 ## Recorridos
 
@@ -42,6 +43,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 **Programa externo** (`/native`): el Hub abre un puerto local (`tunnels.ts`) y devuelve un pase. El asistente lo canjea y abre el programa. En VNC, el Hub se autentica ante el equipo y ofrece una sesión ya abierta, una sola vez. En SSH, la terminal ejecuta `docker exec` sobre un contenedor de un solo uso; el asistente lo borra cuando se cierra la ventana, porque Docker no avisa.
 
 **Documentos** (`docs.ts`, `assistant.ts`): la web pide un pase de tipo `servicio`; el asistente lo canjea por una clave y queda en espera larga. El Hub le encarga `raices`, `listar`, `recorrer` (búsqueda, se reutiliza un minuto) o `leer`, y él responde de a uno. El contenido pasa directo al navegador. Si no hay asistente, la API responde 424 y la web lo inicia.
+
+**Actualizar** (`updates.ts`): el asistente compara la rama con su remoto (`version`). El Hub consulta el registro de Docker y simula `apt-get dist-upgrade` en un contenedor descartable por imagen. Al aplicar: `descargar` (`git merge --ff-only`) → renovar plugins y `guacd` → `instalar` (`docker compose build`, responde y recién ahí `up --wait`). Si falla, el asistente vuelve el código con `git reset --keep` y la imagen con la etiqueta `:anterior`. La web nota el reinicio porque cambia `boot` en `/api/session`, y el resultado vuelve en `HUB_UPDATE`.
 
 **Clave SSH** (`/key`): se genera en memoria, `install-key.sh` la instala con la credencial actual y prueba entrar solo con la nueva. Recién ahí se guarda y se borra la contraseña.
 
@@ -60,6 +63,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `hub/server/keys.ts` | Generación de claves SSH |
 | `hub/server/docs.ts` | Listado, búsqueda y explorador de carpetas |
 | `hub/server/assistant.ts` | Trabajos para el asistente |
+| `hub/server/updates.ts` | Detección e instalación de actualizaciones |
 | `asistente/` | Asistente de Windows y Linux |
 | `hub/web/src/` | Interfaz React |
 | `drivers/_base`, `drivers/_x11` | Base de los plugins y consolas SSH |
@@ -74,6 +78,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 - Ningún secreto sale por la API. Reenviar uno guardado a otro destino responde 428 hasta recibir la contraseña maestra.
 - `POST /api/launch` no usa la sesión: exige el pase y la cabecera `X-AdminHub-Asistente`, que una web ajena no puede enviar.
 - El asistente valida todo lo que recibe, no sale de la carpeta de documentos y, en vez de ejecutar un programa, abre su carpeta.
+- Para actualizar, el Hub solo elige entre acciones fijas del asistente: no le manda comandos, rutas ni direcciones de repositorio.
 - El firewall del contenedor VPN rechaza lo que entra desde la red del cliente; solo el Hub llega a `guacd`.
 - Los archivos de documentación que podrían ejecutar código en el navegador (HTML, SVG) no tienen vista rápida.
 - `ssh -Y` da al servidor acceso a la pantalla: por eso cada sesión tiene la suya.

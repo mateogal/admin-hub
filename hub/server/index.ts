@@ -12,6 +12,7 @@ import * as keys from './keys.ts'
 import * as launch from './launch.ts'
 import { openTunnel } from './tunnels.ts'
 import { bridge, encode, screenSize } from './guac.ts'
+import * as updates from './updates.ts'
 import * as vault from './vault.ts'
 import { HttpError, type Client, type Device } from './types.ts'
 
@@ -53,7 +54,7 @@ function login(res: Response) {
   res.json({ ok: true })
 }
 
-app.get('/api/session', (req, res) => { res.json({ initialized: vault.exists(), authed: authed(req) }) })
+app.get('/api/session', (req, res) => { res.json({ initialized: vault.exists(), authed: authed(req), boot: updates.boot, update: process.env.HUB_UPDATE ?? '' }) })
 app.post('/api/setup', async (req, res) => {
   const p = req.body?.password
   if (typeof p !== 'string' || p.length < 10) throw new HttpError(400, 'Usá al menos 10 caracteres')
@@ -97,6 +98,9 @@ app.get('/api/status', async (_req, res) => { res.json(await gateway.statuses())
 app.get('/api/folders', async (req, res) => {
   res.json(await docs.browse(String(req.query.path ?? '')))
 })
+app.get('/api/updates', (_req, res) => { res.json(updates.current()) })
+app.post('/api/updates/check', (_req, res) => { res.json(updates.current(true)) })
+app.post('/api/updates/apply', (_req, res) => { updates.apply(); res.status(202).json({ ok: true }) })
 app.get('/api/assistant', (_req, res) => { res.json({ connected: assistant.connected() }) })
 app.post('/api/assistant', (_req, res) => { res.json({ token: assistant.connected() ? null : assistant.start() }) })
 
@@ -314,5 +318,6 @@ server.on('upgrade', async (req, socket, head) => {
 })
 await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
 gateway.pruneImages()
+updates.cleanup().catch(e => console.error('Limpieza:', e.message))
 server.listen(8420, '0.0.0.0', () => console.log('Admin Hub listo en el puerto 8420'))
 process.on('SIGTERM', () => { server.close(); process.exit(0) })
