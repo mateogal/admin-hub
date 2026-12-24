@@ -5,7 +5,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 ## Verificado con el laboratorio (Windows 11, Docker Desktop)
 
 - Dos VPN simultáneas, WireGuard y L2TP/IPsec, con la misma IP remota.
-- Fortinet IPsec contra un FortiGate simulado con strongSwan: IKEv2 con EAP, IKEv1 Aggressive con XAuth y código, distintos grupos DH, renovación de claves, errores y tráfico detrás de un router con NAT (IPsec sobre UDP).
+- Fortinet IPsec contra un FortiGate simulado con strongSwan: IKEv2 con EAP, IKEv1 Aggressive con XAuth y código, distintos grupos DH, renovación de claves, errores y tráfico detrás de un router con NAT (IPsec sobre UDP). Contra un FortiGate real, conecta y pasa tráfico en ambos sentidos.
 - RDP, VNC, SSH clásico y SSH con aplicaciones gráficas.
 - Programas externos: TightVNC y SSH en Windows Terminal entran solos. Escritorio remoto llega al equipo; el inicio de sesión no se completó en la prueba.
 - Cerrar la ventana de la terminal termina la sesión SSH.
@@ -21,7 +21,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 
 ## Sin probar
 
-- Fortinet SSL e IPsec contra un FortiGate real (el SSL, solo el aviso de servidor inexistente).
+- Fortinet SSL contra un FortiGate real (solo el aviso de servidor inexistente).
 - L2TP y WireGuard contra servidores reales de clientes.
 - RDP contra Windows (el laboratorio usa xrdp).
 - Linux nativo y macOS.
