@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import Guacamole from 'guacamole-common-js'
+import { dropped, Files } from './Files.tsx'
 import { Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
 
@@ -9,22 +10,40 @@ const ERRORS: Record<number, string> = {
   0x0208: 'El equipo no está disponible.', 0x0202: 'El equipo no respondió a tiempo.', 0x0301: 'Usuario o contraseña incorrectos.',
   0x0303: 'El equipo rechazó el acceso.', 0x0205: 'Otra sesión tomó el control de este equipo.', 0x020a: 'La sesión se cerró por inactividad.', 0x020b: 'El equipo cerró la sesión.',
 }
-interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => void }
+interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => void
+  /** Panel de archivos a la vista. */
+  files: boolean; onFiles: (open: boolean) => void }
+/** Protocolos por los que se pueden pasar archivos. */
+export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn }: Props) {
+export function Session({ client, device, vpn, visible, onRetryVpn, files, onFiles }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
   const retry = () => { if (vpn.state !== 'connected') { setStarted(false); onRetryVpn() } setAttempt(a => a + 1) }
+  // Una vez abierto queda montado, para no cortar lo que se está subiendo.
+  const [used, setUsed] = useState(files)
+  useEffect(() => { if (files) setUsed(true) }, [files])
+  const [incoming, setIncoming] = useState<{ files: File[]; dirs: number } | null>(null)
+  const [over, setOver] = useState(false)
+  const taken = useCallback(() => setIncoming(null), [])
+  const can = hasFiles(device) && started
+  const drag = (e: DragEvent) => { if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }
   return (
-    <div className="pane session" hidden={!visible}>
+    <div className="pane session" hidden={!visible} onDragEnter={drag} onDragOver={drag}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
+      onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onFiles(true) } }}>
+      <div className="stage">
       {started ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
               ? <><Spinner /><h2>Conectando la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre solo cuando esté lista.</p></>
               : <><h2>La VPN de {client.name} no está conectada</h2><p>{vpn.message}</p><button className="primary" onClick={onRetryVpn}>Conectar VPN</button></>}
           </div>}
+      </div>
+      {can && used && <Files client={client} device={device} hidden={!files} incoming={incoming} onTaken={taken} onClose={() => onFiles(false)} />}
+      {over && <div className="drop"><b>Soltá para pasar a {device.name}</b></div>}
     </div>
   )
 }

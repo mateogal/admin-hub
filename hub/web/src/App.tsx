@@ -6,9 +6,9 @@ import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
 import { Notes } from './Notes.tsx'
-import { Session } from './Session.tsx'
+import { hasFiles, Session } from './Session.tsx'
 import { Settings } from './Settings.tsx'
-import { Action, Loading, Spinner } from './ui.tsx'
+import { Action, Icon, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
@@ -70,6 +70,8 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const [query, setQuery] = useState('')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, setActive] = useState('home')
+  /** Pestañas con el panel de archivos a la vista. */
+  const [filing, setFiling] = useState<string[]>([])
   const [editing, setEditing] = useState<PublicClient | 'new' | null>(null)
   const [asking, setAsking] = useState<{ client: PublicClient; fields: Field[]; done: (ok: boolean) => void } | null>(null)
   const [toast, setToast] = useState('')
@@ -99,6 +101,13 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Un archivo soltado fuera de lugar haría que el navegador lo abra y se pierdan las sesiones.
+  useEffect(() => {
+    const stop = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } }
+    window.addEventListener('dragover', stop); window.addEventListener('drop', stop)
+    return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop) }
   }, [])
 
   const shown = useMemo(() => {
@@ -188,6 +197,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     const i = tabs.findIndex(t => t.key === key)
     const rest = tabs.filter(t => t.key !== key)
     setTabs(rest)
+    setFiling(f => f.filter(k => k !== key))
     if (active === key) setActive(rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
   }
 
@@ -200,6 +210,9 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
 
   if (!clients) return <Loading>Cargando tus clientes…</Loading>
   const folders = clients.map(c => c.docsPath).filter(Boolean)
+  const now = tabs.find(t => t.key === active)
+  const nowDevice = now?.kind === 'session' ? clients.find(c => c.id === now.client)?.devices.find(d => d.id === now.device) : undefined
+  const showFiles = (key: string, open: boolean) => setFiling(f => (open ? [...f.filter(k => k !== key), key] : f.filter(k => k !== key)))
   const keyClient = key && clients.find(c => c.id === key.client)
   const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
   return (
@@ -217,6 +230,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
             </div>
           )
         })}
+        {now && hasFiles(nowDevice) && <button className="tab filing" aria-pressed={filing.includes(now.key)} title={`Pasar archivos entre este PC y ${now.title}`} onClick={() => showFiles(now.key, !filing.includes(now.key))}><Icon name="transfer" />Archivos</button>}
       </nav>
 
       <div className="home" hidden={active !== 'home'}>
@@ -275,7 +289,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
         if (!c) return null
         if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
-        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} />
+        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} files={filing.includes(t.key)} onFiles={open => showFiles(t.key, open)} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}

@@ -126,6 +126,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
 | Guardar comandos o datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
+| Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |
@@ -149,6 +150,21 @@ Con la VPN conectada, **Navegador** abre el navegador de tu PC en una ventana qu
 - Es normal que avise que el certificado no es de confianza: los routers suelen traer uno propio.
 
 Para otros programas que admitan proxy (PuTTY, WinSCP, Firefox), `⋯` → **Usar en otro programa** → **proxy de este cliente** da una dirección SOCKS5. Solo pasan conexiones TCP: `ping` no funciona.
+
+### Pasar archivos
+
+Con una sesión SSH o RDP abierta, arrastrá los archivos sobre ella o tocá **Archivos**. Un clic en un archivo del equipo lo descarga a tu carpeta de descargas. Si ya existe uno con ese nombre, pregunta antes de reemplazarlo.
+
+| | SSH | RDP |
+|---|---|---|
+| Dónde quedan | En la carpeta que muestra el panel; empieza en la de tu usuario | En la unidad **AdminHub**, dentro de *Este equipo* |
+| Traer un archivo | Navegá hasta él y tocalo | Copialo a esa unidad desde el equipo y tocalo en el panel |
+| Qué hace falta | Que el servidor admita SFTP, como casi todos los Linux. Muchos routers y switches no | Que el servidor permita unidades redirigidas. Algunas empresas lo bloquean |
+
+- Por SSH, los archivos usan su propia conexión. Si la contraseña no está guardada, la pide una vez.
+- La unidad de RDP es un lugar de paso: el equipo no ve los discos de tu PC, y se vacía al desconectar la VPN. En un Linux con xrdp aparece como `thinclient_drives/GUACFS`.
+- Las carpetas no se pueden pasar enteras: comprimilas antes.
+- Cerrar el panel no corta una subida; cerrar la pestaña, sí.
 
 ### Inicio de sesión automático
 
@@ -264,6 +280,7 @@ Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda 
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |
+| En RDP no aparece la unidad **AdminHub** | El servidor puede tener bloqueada la redirección de unidades: es una directiva de Windows. Si la sesión ya estaba abierta antes de actualizar el Hub, cerrala y volvé a abrirla |
 | En Linux con xrdp el teclado falla después de `@` | Es un problema de xrdp con AltGr. Usá SSH o VNC, o probá otro teclado |
 
 ## Seguridad

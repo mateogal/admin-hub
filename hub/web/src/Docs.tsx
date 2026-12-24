@@ -11,13 +11,13 @@ const KINDS: [string, RegExp][] = [
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 const above = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')))
 
-function FileMark({ name, dir }: { name: string; dir: boolean }) {
+export function FileMark({ name, dir }: { name: string; dir: boolean }) {
   if (dir) return <span className="mark dir"><Icon name="folder" /></span>
   const ext = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1].toLowerCase() ?? ''
   return <span className={`mark ${KINDS.find(([, r]) => r.test(ext))?.[0] ?? ''}`} aria-hidden="true">{ext.slice(0, 4) || '—'}</span>
 }
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`)
-const day = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })
+export const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`)
+export const day = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })
 
 function Star({ file: f, on, onToggle }: { file: Favorite; on: boolean; onToggle: () => unknown }) {
   const what = on ? 'Quitar de favoritos' : 'Agregar a favoritos'

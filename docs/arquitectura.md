@@ -22,6 +22,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `guacd` comparte la red del contenedor VPN | Llega a los equipos sin publicar puertos ni tocar las rutas del PC |
 | Redes 198.18.0.0/15 | Rango reservado para pruebas: no coincide con redes de clientes |
 | El estado se lee de Docker | El `HEALTHCHECK` del plugin dice si el túnel está activo; las VPN sobreviven al reinicio del Hub |
+| Los archivos por SSH van por una conexión propia, no por `guacd` | `guacd` manda bloques de 6 KB de a uno: con 50 ms de demora no pasa de 120 KB/s. Además, si el equipo no admite SFTP, cortaría la terminal |
 | El bloqueo por inactividad no cierra las sesiones | Cortaría procesos en curso por SSH. La web queda tapada y `guac.ts` descarta el teclado, el mouse y el portapapeles hasta ingresar la contraseña |
 | Un único archivo cifrado, sin base de datos | Pocos datos; copia de seguridad trivial y nada legible en disco |
 | Consola SSH en un contenedor propio | `guacd` no soporta X11: `ssh -Y` corre sobre una pantalla virtual (Xvnc) que `guacd` muestra por VNC |
@@ -41,6 +42,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
 **Comprobar equipos** (`gateway.reach`): la ficha abierta lo pide cada 30 segundos y un `docker exec` prueba desde el contenedor VPN. La primera vez abre el puerto y mira por qué interfaz sale; después alcanza con un ping, porque conectarse seguido llena los registros y algunos servidores bloquean a quien no inicia sesión. El puerto se vuelve a probar cada 10 minutos, cada 2 si el equipo no contesta ping, siempre que esté en rojo, y con **Comprobar**.
+
+**Archivos** (`files.ts`): en SSH, un contenedor con `ssh -s sftp` dentro de la red del cliente y un cliente SFTP propio (`sftp.ts`) que pide 64 bloques a la vez. La conexión se reutiliza hasta 10 minutos después del último uso. El contenedor descarta lo que llegue antes de `ADMINHUB-INICIO`, porque Docker a veces le entrega como entrada el cuerpo del pedido que abre el canal. En RDP, `guacd` comparte `/tmp/adminhub-<equipo>` como unidad y el Hub escribe y lee ahí con la API de archivos de Docker; un archivo toma su nombre recién cuando llegó completo. Todo pasa directo, sin guardarse en el Hub.
 
 **Copias** (`backup.ts`): cada minuto, si `vault.json` cambió, se guarda tal cual en `data/copias/<fecha>.json` y, con una carpeta elegida, el asistente la escribe ahí (`guardar`). El nombre lleva un identificador de la instalación. Restaurar guarda antes `antes-de-restaurar.json` y conserva los ajustes de este PC. `/api/restore` funciona sin sesión solo si todavía no hay datos.
 
@@ -75,6 +78,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `hub/server/gateway.ts` | Redes y contenedores de cada cliente |
 | `hub/server/drivers.ts` | Lectura y construcción de plugins |
 | `hub/server/guac.ts` | Protocolo de `guacd` |
+| `hub/server/files.ts`, `hub/server/sftp.ts` | Archivos por SSH y RDP |
 | `hub/server/tunnels.ts` | Puertos locales e inicio de sesión VNC |
 | `hub/server/launch.ts` | Pases de un solo uso |
 | `hub/server/keys.ts` | Generación de claves SSH |

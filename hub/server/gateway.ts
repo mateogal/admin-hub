@@ -1,6 +1,8 @@
 // Cada cliente: una red propia, un contenedor con su VPN y un guacd que comparte esa red.
 import { readFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
+import { PassThrough, Readable, Writable, type Duplex } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import Docker from 'dockerode'
 import tar from 'tar-stream'
 import * as drivers from './drivers.ts'
@@ -160,14 +162,16 @@ export const usesX11 = (d: Device) => d.protocol === 'ssh' && d.x11 !== false
 const displays = new Map<string, Set<number>>()
 
 /** Contenedor de un solo uso con el cliente SSH, dentro de la red del cliente. */
-async function consoleBox(c: Client, d: Device, cmd: string, env: string[], extra: Record<string, string> = {}) {
+async function consoleBox(c: Client, d: Device, cmd: string, env: string[], extra: Record<string, string> = {}, attach?: (box: Docker.Container) => Promise<void>) {
   const box = await docker.createContainer({
     Image: await drivers.x11Image(docker), Cmd: [cmd], Env: env,
     Labels: { [LABEL]: c.id, [`${PREFIX}.role`]: 'console' },
+    ...(attach && { OpenStdin: true, StdinOnce: true, AttachStdin: true, AttachStdout: true, AttachStderr: true }),
     HostConfig: {
       Init: true, NetworkMode: `container:${vpnName(c.id)}`, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges'],
       Tmpfs: { '/run/hub': 'mode=700,uid=1000,gid=1000' }, PidsLimit: 200,
-      LogConfig: { Type: 'json-file', Config: { 'max-size': '1m', 'max-file': '1' } },
+      // Por un canal directo pasan archivos: no pueden quedar en el registro.
+      LogConfig: attach ? { Type: 'none', Config: {} } : { Type: 'json-file', Config: { 'max-size': '1m', 'max-file': '1' } },
     },
   })
   try {
@@ -176,6 +180,7 @@ async function consoleBox(c: Client, d: Device, cmd: string, env: string[], extr
       key: d.privateKey && d.privateKey.trimEnd() + '\n', known_hosts: d.hostKey ?? '', ...extra,
     }
     await box.putArchive(configTar(cfg, 'home/hub/cfg', 1000) as any, { path: '/' })
+    await attach?.(box)
     await box.start()
     return box
   } catch (e) { await discard(box); throw e }
@@ -231,6 +236,88 @@ export async function openTerminal(c: Client, d: Device) {
   void box.wait().then(() => discard(box)).catch(() => {})
   return { container: box.id.slice(0, 12), hostKey: () => hostKey(box) }
 }
+
+/** Canal SFTP con el equipo, dentro de la red del cliente. `done` da los mensajes de ssh cuando se corta. */
+export async function openFiles(c: Client, d: Device) {
+  let raw!: Duplex
+  const io = new PassThrough(), errors: Buffer[] = []
+  const box = await consoleBox(c, d, '/x11/files.sh', [], {}, async box => {
+    raw = await box.attach({ stream: true, hijack: true, stdin: true, stdout: true, stderr: true }) as unknown as Duplex
+    // El cuerpo de este mismo pedido a Docker a veces entra al contenedor como si fueran datos: lo válido empieza acá.
+    raw.write('ADMINHUB-INICIO\n')
+    // Se anota al instante: si la conexión se corta enseguida, el motivo ya está.
+    const log = new Writable({ write(b, _e, next) { errors.push(b); if (errors.length > 50) errors.shift(); next() } })
+    docker.modem.demuxStream(raw, io, log)
+  })
+  const done = new Promise<string>(ok => {
+    const end = () => ok(Buffer.concat(errors).toString('utf8'))
+    raw.on('end', end); raw.on('close', end); raw.on('error', end)
+  })
+  const close = () => { raw.destroy(); void discard(box).catch(e => console.error('Archivos:', e.message)) }
+  void done.then(close)
+  // Se lee lo ya separado y se escribe en la entrada del contenedor.
+  const both = { on: (e: string, f: (d: Buffer) => void) => io.on(e, f), write: (b: Buffer) => raw.write(b), destroy: close } as unknown as Duplex
+  return { io: both, done, close, hostKey: () => hostKey(box) }
+}
+
+// Carpeta de paso de cada equipo RDP. Vive en el contenedor de guacd: se borra sola al desconectar la VPN.
+export const drivePath = (d: Device) => `/tmp/adminhub-${d.id}`
+const driveBox = (c: Client) => docker.getContainer(guacdName(c.id))
+async function driveRun(c: Client, script: string, ...args: string[]) {
+  const run = await driveBox(c).exec({ Cmd: ['sh', '-c', script, 'archivos', ...args], AttachStdout: true, AttachStderr: true })
+  const chunks: Buffer[] = []
+  for await (const b of await run.start({})) chunks.push(b as Buffer)
+  if ((await run.inspect()).ExitCode) throw new HttpError(404, 'No se encontró ese archivo o carpeta')
+  return demux(Buffer.concat(chunks))
+}
+
+export async function driveList(c: Client, d: Device, dir: string) {
+  const text = await driveRun(c, 'mkdir -p "$1" && cd "$1/$2" || exit 1; for f in * .*; do case $f in .|..|.subiendo-*) continue;; esac; [ -e "$f" ] && stat -c "%F	%s	%Y	%n" -- "$f"; done; exit 0', drivePath(d), dir)
+  return text.split('\n').flatMap(l => {
+    const [kind, size, time, name] = l.split('\t')
+    return name ? [{ name, dir: kind === 'directory', size: Number(size), modified: Number(time) * 1000 }] : []
+  })
+}
+
+export async function driveRead(c: Client, d: Device, file: string): Promise<{ size: number; content: Readable }> {
+  const stream = await driveBox(c).getArchive({ path: `${drivePath(d)}/${file}` }).catch(ignore(404)) as unknown as Readable | undefined
+  if (!stream) throw new HttpError(404, 'No se encontró ese archivo o carpeta')
+  return new Promise((ok, fail) => {
+    const out = new PassThrough(), ex = tar.extract()
+    const stop = (e?: Error) => { stream.destroy(); fail(e); out.destroy(e) }
+    out.on('error', () => {})   // lo atiende quien descarga; sin esto, un error antes de empezar tiraría el Hub
+    out.on('close', () => { stream.destroy(); ex.destroy() })
+    ex.once('entry', (h, entry) => {
+      if (h.type !== 'file') { stop(new HttpError(400, 'Las carpetas no se pueden descargar. Comprimila en el equipo y descargá el archivo')); return }
+      ok({ size: h.size ?? 0, content: out })
+      entry.on('error', stop)
+      entry.pipe(out)
+    })
+    ex.on('error', stop); stream.on('error', stop)
+    stream.pipe(ex)
+  })
+}
+
+export async function driveWrite(c: Client, d: Device, dir: string, name: string, content: Readable, size: number) {
+  const at = `${drivePath(d)}/${dir}`, part = `.subiendo-${Math.random().toString(36).slice(2)}`
+  const pack = tar.pack()
+  const sent = driveBox(c).putArchive(pack as any, { path: at })
+  sent.catch(() => pack.destroy())
+  try {
+    // El equipo recién lo ve completo.
+    const entry = pack.entry({ name: part, size, mode: 0o600, uid: 1000, gid: 1000 })
+    await pipeline(content, entry)
+    pack.finalize()
+    await sent
+    await driveRun(c, 'mv -f "$1/$2" "$1/$3"', at, part, name)
+  } catch (e) {
+    pack.destroy()
+    await Promise.race([sent.catch(() => {}), new Promise(r => setTimeout(r, 3000))])
+    await driveRun(c, 'rm -f "$1/$2"', at, part).catch(() => {})
+    throw e
+  }
+}
+export const driveRemove = (c: Client, d: Device, file: string) => driveRun(c, 'rm -r "$1/$2"', drivePath(d), file)
 
 export async function installKey(c: Client, d: Device, key: { privateKey: string; publicKey: string }, mark: string) {
   const box = await consoleBox(c, d, '/x11/install-key.sh', [], { newkey: key.privateKey, pubkey: key.publicKey + '\n', mark })

@@ -4,6 +4,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
+import { createHash, randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 import { spawn } from 'node:child_process'
 import { connect as tcp } from 'node:net'
@@ -46,7 +47,8 @@ execFileSync('docker', ['build', '-q', '-t', `${P}/driver-wireguard:000000000001
 await Promise.all([`${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:000000000003`].map(t => docker('tag', 'adminhub/lab', t)))
 await docker('run', '-d', '--name', `${P}-srv-uso`, '--entrypoint', 'sleep', `${P}/driver-l2tp:000000000002`, '600')
 compose('up', '-d', '--no-build', '--wait')
-const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
+// FUSE: xrdp monta con eso la unidad que le comparte el Hub.
+const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', ...(n === 'a' ? ['--cap-add', 'SYS_ADMIN', '--device', '/dev/fuse', '--security-opt', 'apparmor=unconfined'] : []), '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
 await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12'), server('c', 'fortinet', 'EMPRESA F', '#1e3a8a')])
 
 let cookie = '', bad = 0
@@ -268,6 +270,72 @@ ok('la VPN conectada ya no tiene credenciales en su contenedor', !/cfg|secret/.t
 const raw = (await api('POST', `/clients/${A}/devices/${sshOf(a).id}/port`, {})).json.port
 ok('puerto local para otros programas', /^SSH-/.test(await talk(raw, [[4, b => b.toString()]])))
 
+// Pasar archivos por SSH y RDP.
+{
+  const sha = b => createHash('sha256').update(b).digest('hex'), q = o => new URLSearchParams(o)
+  const at = d => `/clients/${A}/devices/${d.id}/files`
+  const put = async (d, dir, name, body, extra = {}) => { const r = await fetch(`${URL_}/api${at(d)}?${q({ path: dir, name, ...extra })}`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream' }, body }); return [r.status, await r.text()] }
+  const get = async (d, p) => { const r = await fetch(`${URL_}/api${at(d)}/download?${q({ path: p })}`, { headers: { cookie } }); return { status: r.status, type: r.headers.get('content-disposition') ?? '', body: Buffer.from(await r.arrayBuffer()) } }
+  const ls = async (d, p = '') => api('GET', `${at(d)}?${q({ path: p })}`)
+  const onA = (...cmd) => docker('exec', `${P}-srv-a`, ...cmd).catch(e => 'ERR ' + e.message)
+  const plain = a.json.devices.find(d => d.protocol === 'ssh' && !d.x11), keyed = sshOf(a), desk = kind(a, 'rdp')
+  const big = randomBytes((20 << 20) + 123), odd = `Año 2026 "final" & 'copia' $HOME.bin`
+  const home = await ls(plain)
+  const up = await Promise.all([put(plain, home.json?.path, odd, big), put(keyed, home.json?.path, 'vacío.txt', Buffer.alloc(0))])
+  const down = await get(keyed, `/home/tecnico/${odd}`)
+  const seenA = names(await ls(keyed))
+  ok('SSH: sube y descarga sin cambiar nada, con contraseña y con clave', home.json?.path === '/home/tecnico' && up.every(r => r[0] === 200) && (await onA('sha256sum', `/home/tecnico/${odd}`)).replace('\\', '').startsWith(sha(big)) && sha(down.body) === sha(big) && /^attachment/.test(down.type) && seenA.includes(odd) && seenA.includes('vacío.txt'), JSON.stringify([home.text, up, down.status, seenA]))
+  await onA('chmod', '640', '/home/tecnico/vacío.txt')
+  const twice = [await put(plain, '/home/tecnico', 'vacío.txt', 'nuevo'), await put(plain, '/home/tecnico', 'vacío.txt', 'nuevo', { replace: '1' })]
+  ok('no pisa un archivo sin confirmarlo y conserva sus permisos', twice[0][0] === 409 && twice[1][0] === 200 && await onA('sh', '-c', 'cat /home/tecnico/vacío.txt; stat -c %a /home/tecnico/vacío.txt') === 'nuevo640', JSON.stringify(twice))
+  const bads = [await put(plain, '/etc', 'x', 'x'), await put(plain, '/no-existe', 'x', 'x'), await put(plain, '/home/tecnico', '../x', 'x'), await get(plain, '/etc/shadow'), await get(plain, '/etc'), await ls(plain, '/root'), await ls(plain, '/no-existe')]
+  ok('explica los errores de permisos y de rutas', bads.map(r => r.status ?? r[0]).join() === '403,404,400,403,400,403,404' && /permiso/.test(bads[0][1]), JSON.stringify(bads.map(r => r.status ?? r)))
+  // Se corta a la mitad: no queda un archivo a medias.
+  const cut = new AbortController()
+  const slow = new ReadableStream({ async pull(c) { c.enqueue(new Uint8Array(65536)); await sleep(20) } })
+  const cutting = fetch(`${URL_}/api${at(plain)}?${q({ path: '/home/tecnico', name: 'cortado.bin' })}`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream' }, body: slow, duplex: 'half', signal: cut.signal }).then(r => r.status, () => 'cortado')
+  setTimeout(() => cut.abort(), 1500)
+  const chunked = await cutting
+  const raw = await new Promise(done => { // con tamaño anunciado, como el navegador
+    const s = tcp(8421, '127.0.0.1', () => { s.write(`PUT /api${at(plain)}?${q({ path: '/home/tecnico', name: 'cortado.bin' })} HTTP/1.1\r\nHost: localhost:8421\r\nCookie: ${cookie}\r\nContent-Type: application/octet-stream\r\nContent-Length: 9000000\r\n\r\n`); s.write(Buffer.alloc(3 << 20)); setTimeout(async () => { const mid = await onA('ls', '/home/tecnico'); s.destroy(); done(mid.includes('cortado.bin')) }, 1500) })
+  })
+  let gone = false; for (let i = 0; i < 20 && !gone; i++) { await sleep(250); gone = !(await onA('ls', '/home/tecnico')).includes('cortado.bin') }
+  ok('si se corta una subida no deja restos', raw && gone && chunked !== 200, JSON.stringify([chunked, raw, gone]))
+  await onA('sh', '-c', 'grep -v Subsystem /etc/ssh/sshd_config > /tmp/sinsftp; /usr/sbin/sshd -f /tmp/sinsftp -p 2222')
+  const bare = (await api('POST', one(A), { device: { protocol: 'ssh', name: 'Sin SFTP', host: '192.168.1.10', port: 2222, username: 'tecnico' } })).json.devices.at(-1)
+  const steps = [await ls(bare), await api('POST', at(bare), { password: 'mala' }), await api('POST', at(bare), { password: 'lab-tecnico' })]
+  const asks = (await api('PUT', one(A, bare), { device: { ...bare, port: 22 } })).json.devices.at(-1)
+  steps.push(await api('POST', at(asks), { password: 'lab-tecnico' }), await ls(asks))
+  await api('DELETE', one(A, bare))
+  ok('pide la contraseña si no está guardada y avisa si el equipo no admite SFTP', steps.map(s => s.status).join() === '422,422,502,200,200' && /rechazó/.test(steps[1].text) && /no admite/.test(steps[2].text), JSON.stringify(steps.map(s => s.text.slice(0, 200))))
+  const box = (await docker('ps', '-q', '--filter', `label=${P}.client=${A}`, '--filter', `label=${P}.role=console`)).split('\n').filter(Boolean)
+  const leaks = await Promise.all(box.map(async b => (await docker('inspect', b)).includes('lab-tecnico') || !!(await docker('exec', b, 'sh', '-c', 'ls -d /run/hub/cfg /home/hub/cfg 2>/dev/null; true'))))
+  ok('la conexión de archivos no deja credenciales', box.length > 0 && !leaks.includes(true), JSON.stringify([box.length, leaks]))
+
+  // En RDP, con una sesión abierta: lo que se sube aparece en la unidad, y al revés.
+  const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${A}&device=${desk.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
+  ws.onmessage = e => { for (const m of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) ws.send(`4.sync,${m[1]};`) }
+  const drive = '/home/tecnico/thinclient_drives/GUACFS' /* xrdp usa el nombre corto; Windows muestra AdminHub */, asUser = cmd => onA('su', 'tecnico', '-c', cmd)
+  let mounted = ''
+  for (let i = 0; i < 60 && !/GUACFS/.test(mounted); i++) { await sleep(300); mounted = await asUser('ls ~/thinclient_drives') }
+  const toDesk = await put(desk, '/', 'Informe año.bin', big)
+  // La unidad de una sesión anterior queda a la vista un momento: vale cuando se ve el archivo nuevo.
+  let inDesk = ''
+  for (let i = 0; i < 40 && !inDesk.startsWith(sha(big)); i++) { await sleep(300); inDesk = await asUser(`sha256sum "${drive}/Informe año.bin"`) }
+  await asUser(`mkdir "${drive}/Salida"; echo desde el equipo > "${drive}/Salida/nota.txt"`)
+  const back = [names(await ls(desk)).join(), names(await ls(desk, '/Salida')).join(), (await get(desk, '/Salida/nota.txt')).body.toString()]
+  const rules = [(await put(desk, '/', 'informe AÑO.bin', 'x'))[0], (await put(desk, '/', 'a:b', 'x'))[0], (await get(desk, '/../../etc/passwd')).status, (await get(desk, '/Salida')).status]
+  // Cancelar una descarga por la mitad no afecta a lo que sigue.
+  const quit = async (d, p) => { const c = new AbortController(); const r = await fetch(`${URL_}/api${at(d)}/download?${q({ path: p })}`, { headers: { cookie }, signal: c.signal }); await r.body.getReader().read(); c.abort(); return r.status }
+  const quits = await Promise.all([1, 2, 3].flatMap(() => [quit(desk, '/Informe año.bin'), quit(plain, `/home/tecnico/${odd}`)]))
+  await sleep(300)
+  ok('cancelar descargas no afecta a las demás', quits.every(s => s === 200) && sha((await get(desk, '/Informe año.bin')).body) === sha(big) && sha((await get(plain, `/home/tecnico/${odd}`)).body) === sha(big), quits.join())
+  const wiped = await api('DELETE', `${at(desk)}?${q({ path: '/Informe año.bin' })}`)
+  ws.close()
+  ok('RDP: la unidad compartida funciona en los dos sentidos', /GUACFS/.test(mounted) && toDesk[0] === 200 && inDesk.startsWith(sha(big)) && back.join('|') === 'Salida,Informe año.bin|nota.txt|desde el equipo\n', JSON.stringify([mounted, toDesk, inDesk, back]))
+  ok('la unidad no deja salir de su carpeta ni pisar sin avisar', rules.join() === '409,400,404,400' && wiped.status === 200 && names(await ls(desk)).join() === 'Salida' && (await ls(kind(a, 'vnc'))).status === 400, JSON.stringify([rules, wiped.text]))
+}
+
 // Bloqueo por inactividad: la sesión sigue abierta, pero no recibe nada hasta ingresar la contraseña.
 {
   const d = a.json.devices.find(d => d.protocol === 'ssh' && !d.x11)
@@ -292,7 +360,7 @@ ok('puerto local para otros programas', /^SSH-/.test(await talk(raw, [[4, b => b
 }
 
 // Aplicación gráfica remota: escribe `xclock` en la consola y busca su ventana en la pantalla de esa sesión.
-const boxes = async id => (await docker('ps', '-q', '--filter', `label=${P}.client=${id}`, '--filter', `label=${P}.role=console`)).split('\n').filter(Boolean)
+const boxes = async id => (await docker('ps', '--no-trunc', '--format', '{{.ID}} {{.Command}}', '--filter', `label=${P}.client=${id}`, '--filter', `label=${P}.role=console`)).split('\n').filter(l => l.includes('start.sh')).map(l => l.split(' ')[0])
 async function graphical(client, d) {
   const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
   ws.onmessage = e => { for (const m of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) ws.send(`4.sync,${m[1]};`) }

@@ -21,6 +21,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Instaladores con el archivo suelto: en Windows 11 con Git y Docker ya instalados, y en un Debian vacío dentro de un contenedor. Repetirlos conserva los datos. Falta probar en Windows la instalación de Git y Docker con winget, y en Linux un equipo con escritorio.
 - Si Docker Hub rechaza una consulta de actualizaciones, el Hub sigue en marcha y muestra el motivo.
 - Equipos editados aparte del cliente: agregar, editar, duplicar y eliminar, sin perder claves ni poder desviarlas.
+- Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
 - Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.
 - Cambio de contraseña maestra: cierra los otros ingresos y las copias viejas siguen abriendo con la anterior.
 - Bloqueo por inactividad: tapa la web, corta el teclado en el servidor y al volver sigue la misma sesión SSH.
@@ -30,7 +31,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 
 - Fortinet SSL contra un FortiGate real (solo el aviso de servidor inexistente).
 - L2TP y WireGuard contra servidores reales de clientes.
-- RDP contra Windows (el laboratorio usa xrdp).
+- RDP contra Windows (el laboratorio usa xrdp), incluida la unidad AdminHub.
 - Linux nativo y macOS.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
 - Telnet.
@@ -44,7 +45,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Plugins de OpenVPN, IPsec genérico y OpenConnect.
 - Fortinet IPsec: IPsec sobre TCP, `network-id`, EAP-TTLS y certificados de usuario.
 - Fortinet con inicio de sesión por navegador (SAML).
-- Transferencia de archivos en RDP y SSH.
+- Pasar carpetas enteras por SSH y RDP.
 - Reconexión automática de una VPN caída.
 - Verificar la identidad del servidor también en la terminal SSH clásica.
 - Inicio de sesión de Telnet en la terminal del PC.

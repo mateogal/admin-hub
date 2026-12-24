@@ -2,6 +2,7 @@
 import { connect } from 'node:net'
 import { StringDecoder } from 'node:string_decoder'
 import type { WebSocket } from 'ws'
+import { drivePath } from './gateway.ts'
 import type { Device } from './types.ts'
 
 export const encode = (...parts: string[]) => parts.map(p => `${[...p].length}.${p}`).join(',') + ';'
@@ -47,6 +48,8 @@ function settings(d: Device, timezone: string): Record<string, string> {
     case 'rdp': return {
       ...common, domain: d.domain, security: 'any', 'ignore-cert': String(d.ignoreCert), 'resize-method': 'display-update',
       'server-layout': d.keyboard, 'client-name': 'AdminHub', timezone, 'enable-font-smoothing': 'true', 'enable-theming': 'true',
+      // Los archivos los maneja el Hub en esa carpeta; el equipo la ve como una unidad.
+      'enable-drive': 'true', 'drive-name': 'AdminHub', 'drive-path': drivePath(d), 'create-drive-path': 'true', 'disable-download': 'true', 'disable-upload': 'true',
     }
     case 'ssh': return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30' }
     case 'telnet': return { ...common, 'font-size': '13', 'color-scheme': 'gray-black' }

@@ -8,6 +8,7 @@ import * as backup from './backup.ts'
 import * as clients from './clients.ts'
 import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
+import * as files from './files.ts'
 import * as gateway from './gateway.ts'
 import * as keys from './keys.ts'
 import * as launch from './launch.ts'
@@ -286,6 +287,42 @@ function watchHostKey(c: Client, d: Device, read: () => Promise<string>) {
   }, 3000)
 }
 
+// Archivos de una sesión SSH o RDP.
+const filesOf = async (req: Request) => {
+  const { c, d } = deviceOf(req)
+  if (d.protocol !== 'ssh' && d.protocol !== 'rdp') throw new HttpError(400, 'Los archivos se pasan solo por SSH y RDP')
+  await gateway.requireConnected(c)
+  return { c, d, seen: (read: () => Promise<string>) => watchHostKey(c, d, read) }
+}
+const FILES = '/api/clients/:id/devices/:device/files'
+app.get(FILES, async (req, res) => { const { c, d, seen } = await filesOf(req); res.json(await files.list(c, d, String(req.query.path ?? ''), seen)) })
+app.post(FILES, async (req, res) => {
+  const { c, d, seen } = await filesOf(req)
+  await files.login(c, d, seen, { username: String(req.body?.username ?? ''), password: String(req.body?.password ?? '') })
+  res.json({ ok: true })
+})
+app.put(FILES, async (req, res) => {
+  try {
+    const size = Number(req.headers['content-length'])
+    if (!Number.isSafeInteger(size) || !req.is('application/octet-stream')) throw new HttpError(411, 'Falta el contenido del archivo')
+    const { c, d, seen } = await filesOf(req)
+    await files.write(c, d, String(req.query.path ?? ''), String(req.query.name ?? ''), req, size, req.query.replace === '1', seen)
+    res.json({ ok: true })
+  } catch (e) { req.resume(); throw e }
+})
+app.delete(FILES, async (req, res) => { const { c, d } = await filesOf(req); await files.remove(c, d, String(req.query.path ?? '')); res.json({ ok: true }) })
+app.get(`${FILES}/download`, async (req, res) => {
+  const { c, d, seen } = await filesOf(req)
+  const file = String(req.query.path ?? '')
+  const { size, content } = await files.read(c, d, file, seen)
+  res.on('close', () => { content.destroy() })
+  content.on('error', e => { console.error('Archivos:', e.message); res.destroy() })
+  res.attachment(path.posix.basename(file)).type('application/octet-stream').setHeader('Cache-Control', 'no-store')
+  // /proc y similares dicen tamaño 0 aunque tengan contenido.
+  if (size) res.setHeader('Content-Length', size)
+  content.pipe(res)
+})
+
 /** Abre el navegador del PC con salida por la VPN del cliente. */
 async function browserPass(c: Client, d?: Device) {
   await gateway.requireConnected(c)
@@ -407,6 +444,7 @@ async function openGraphical(ws: WebSocket, client: Client, device: Device, q: U
 }
 
 const server = createServer(app)
+server.requestTimeout = 0   // subir un archivo grande puede llevar más de los 5 minutos que da Node
 const wss = new WebSocketServer({ noServer: true, handleProtocols: () => 'guacamole', maxPayload: 8 << 20 })
 server.on('upgrade', async (req, socket, head) => {
   const deny = (code: string) => { socket.end(`HTTP/1.1 ${code}\r\nConnection: close\r\n\r\n`) }
