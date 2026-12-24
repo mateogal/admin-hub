@@ -4,7 +4,7 @@ import { api, ApiError, type Driver, type Entry, type PublicClient, type PublicD
 import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
 import { TYPES } from './DeviceForm.tsx'
-import { Action, Spinner } from './ui.tsx'
+import { Action, Icon, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
 
 const STATE = { disconnected: 'Desconectada', connecting: 'Conectando', connected: 'Conectada', error: 'Con error' }
@@ -39,6 +39,12 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
     const t = setInterval(() => { if (!document.hidden) void check(false) }, 30_000)
     return () => { clearInterval(t); turn.current++; setReach(null); setChecking(false) }
   }, [status.state, targets])
+  const light = (d: PublicDevice): keyof typeof LIGHTS => { const r = reach?.devices[d.id]; return status.state !== 'connected' ? 'off' : !r ? 'wait' : r.ok ? 'up' : 'down' }
+  const groups = TYPES.map(([type, label]) => [type, label, c.devices.filter(d => d.protocol === type)] as const).filter(g => g[2].length)
+  // Qué carpetas quedaron plegadas se recuerda en este navegador, por cliente.
+  const [closed, setClosed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(`plegadas:${c.id}`) ?? '[]') } catch { return [] } })
+  const fold = (types: string[]) => { setClosed(types); try { localStorage.setItem(`plegadas:${c.id}`, JSON.stringify(types)) } catch { /* sin lugar o bloqueado: solo no se recuerda */ } }
+  const allShut = groups.every(g => closed.includes(g[0]))
   const leave = async () => { setLeaving(true); try { await onDisconnect() } finally { setLeaving(false) } }
   const [joining, setJoining] = useState<'' | 'enter' | 'vpn'>('')
   const join = async (how: 'enter' | 'vpn', run: () => unknown) => { setJoining(how); try { await run() } finally { setJoining('') } }
@@ -68,23 +74,31 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
       <div className="columns">
         <section>
           <div className="head"><h2>Equipos</h2><span className="tools">
+            {groups.length > 1 && <button className="link" onClick={() => fold(allShut ? [] : groups.map(g => g[0]))}>{allShut ? 'Desplegar todo' : 'Plegar todo'}</button>}
             {status.state === 'connected' && c.devices.length > 0 && <Action className="link" busy={checking} disabled={blocked} onClick={() => check(true)}>{checking ? 'Comprobando…' : 'Comprobar'}</Action>}
-            {c.devices.length > 0 && <button onClick={() => onForm({})}>Agregar equipo</button>}</span></div>
+            {c.devices.length > 0 && <button className="add" onClick={() => onForm({})}><Icon name="plus" />Agregar equipo</button>}</span></div>
           {reach?.hint && <p className="hint error" role="alert">{reach.hint}</p>}
           {!c.devices.length && <div className="none"><p>{status.state === 'connected' ? 'La VPN está lista. Falta cargar a qué equipos querés entrar.' : 'Este cliente todavía no tiene equipos.'}</p>
             <button className="primary" onClick={() => onForm({})}>Agregar equipo</button></div>}
-          {TYPES.map(([type, label]) => { const group = c.devices.filter(d => d.protocol === type); return group.length > 0 && <div className="group" key={type}>
-            <h3>{label} <small>{group.length}</small></h3>
-            <ul className="devices">{group.map(d => { const r = reach?.devices[d.id]; return (
-              <li key={d.id}><Action className="open" title={type === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
-                <Light state={status.state !== 'connected' ? 'off' : !r ? 'wait' : r.ok ? 'up' : 'down'} />
-                <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{r && !r.ok && <small className="error">{r.message}</small>}</span>
-                <em>{[d.keyInfo?.installed && 'Clave SSH', d.autoOpen && 'Al entrar'].filter(Boolean).join(' · ')}</em>
-              </Action>
-                {type !== 'web' && <Action className="native" title={`Abrir con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}>En el PC</Action>}
-                <DeviceMenu device={d} disabled={blocked} onEdit={() => onForm({ device: d })} onCopy={() => onForm({ like: d })} onPort={() => onPort(d)} onKey={() => onKey(d)} />
-              </li>) })}</ul>
-          </div> })}
+          {groups.map(([type, label, devices]) => {
+            const shut = closed.includes(type), down = devices.filter(d => light(d) === 'down').length
+            return <div className={shut ? 'group' : 'group open'} key={type}>
+              <button className="group-head" aria-expanded={!shut} onClick={() => fold(shut ? closed.filter(t => t !== type) : [...closed, type])}>
+                <Icon name="chevron" /><Icon name={shut ? 'folder' : 'folderOpen'} /><b>{label}</b><small>{devices.length}</small>
+                {down > 0 && <small className="error">{down === 1 ? '1 no responde' : `${down} no responden`}</small>}
+              </button>
+              {!shut && <ul className="devices">{devices.map(d => (
+                <li key={d.id}>
+                  <Action className="open" title={type === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
+                    <Light state={light(d)} />
+                    <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{light(d) === 'down' && <small className="error">{reach!.devices[d.id].message}</small>}</span>
+                    {d.keyInfo?.installed && <em>Clave SSH</em>}{d.autoOpen && <em>Al entrar</em>}
+                  </Action>
+                  {type !== 'web' && <Action className="tool" title={`Abrir con ${nativeName(d)} de tu PC`} aria-label={`Abrir ${d.name} con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}><Icon name="external" /></Action>}
+                  <DeviceMenu device={d} disabled={blocked} onOpen={() => onDevice(d)} onNative={() => onNative(d)} onEdit={() => onForm({ device: d })} onCopy={() => onForm({ like: d })} onPort={() => onPort(d)} onKey={() => onKey(d)} />
+                </li>))}</ul>}
+            </div>
+          })}
           {status.state === 'connected' && c.vpn.driver !== 'directo' && <p className="muted hint">Para entrar a un router u otra página del cliente, tocá <b>Navegador</b> y escribí su IP. Los demás programas de tu PC no llegan directo a esas IP: usá <b>⋯ → Usar en otro programa</b> o el <Action className="link" onClick={onProxy}>proxy de este cliente</Action>.</p>}
         </section>
         <section className="docs">

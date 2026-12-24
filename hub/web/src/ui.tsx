@@ -2,6 +2,16 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent
 
 export const Spinner = () => <i className="spin" aria-hidden="true" />
 
+const ICONS = {
+  folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
+  folderOpen: 'M3 17.5v-11A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h7.3a1.5 1.5 0 0 1 1.5 1.5v1.8M3 17.5l2.4-6a1.5 1.5 0 0 1 1.4-1h13.6a1 1 0 0 1 .9 1.4l-2.4 6.2a1.5 1.5 0 0 1-1.4.9h-13A1.5 1.5 0 0 1 3 17.5z',
+  chevron: 'm9 6 6 6-6 6',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  plus: 'M12 5v14M5 12h14',
+}
+export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className={`icon i-${name}`} viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>
+
 /** Pantalla de espera. Aparece con un instante de demora, para que no parpadee si la carga es rápida. */
 export const Loading = ({ children }: { children: ReactNode }) => <div className="loading" role="status"><Spinner />{children}</div>
 

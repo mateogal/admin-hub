@@ -63,7 +63,7 @@ Clientes, equipos, claves y notas se guardan cifrados en la carpeta `data` de es
 
 ### Asistente para programas y documentos
 
-Un navegador no puede abrir programas del PC. El instalador ya incluye el asistente, que sirve para ver tus carpetas, abrir los documentos originales y usar **En el PC**. Si instalaste a mano, ejecutalo una sola vez, desde la carpeta del proyecto y sin permisos de administrador.
+Un navegador no puede abrir programas del PC. El instalador ya incluye el asistente, que sirve para ver tus carpetas, abrir los documentos originales y los equipos con programas del PC. Si instalaste a mano, ejecutalo una sola vez, desde la carpeta del proyecto y sin permisos de administrador.
 
 Windows:
 
@@ -120,7 +120,8 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Conectar y abrir lo habitual | **Entrar**, o doble clic en el cliente |
 | Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
 | Ver si un equipo está disponible | Luz verde que late: disponible. Roja: no, con el motivo debajo. Se actualiza cada 30 segundos |
-| Abrirlo con un programa del PC | **En el PC**, al lado del equipo |
+| Ordenar la vista | Los equipos van en carpetas por tipo. Clic en una para plegarla; queda así la próxima vez |
+| Abrirlo con un programa del PC | El ícono de la flecha, al lado del equipo, o `⋯` → **Abrir con…** |
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
 | Guardar comandos o datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
@@ -228,7 +229,7 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 |---|---|
 | "El Hub no responde" | Que Docker esté encendido y `docker compose ps` muestre `healthy` |
 | El puerto 8420 está ocupado | Cambiá `HUB_PORT` en `.env` |
-| **En el PC** no abre nada | Que el asistente esté instalado y que hayas aceptado el aviso del navegador |
+| **Abrir con…** no abre nada | Que el asistente esté instalado y que hayas aceptado el aviso del navegador |
 | No aparece una carpeta de red | Abrila antes en el explorador de archivos, para que el sistema tenga la sesión iniciada, o pegá su ruta completa |
 | "Hay que iniciar el asistente" | Tocá **Iniciarlo** y aceptá el aviso del navegador |
 | SSH avisa que cambió la identidad | Verificá con el cliente que el servidor se haya reinstalado. Si es así, **Editar** → *Olvidar la identidad del servidor* |
@@ -253,7 +254,7 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 - SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
 - Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al bloquear o tras 30 minutos sin uso.
 - El proxy de **Navegador** no pide clave y queda abierto mientras dure la VPN: otros programas de tu equipo podrían usarlo para llegar a la red del cliente. No da acceso a las claves guardadas ni a los servicios internos del Hub.
-- Mientras usás **En el PC** o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
+- Mientras usás un programa del PC o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
 
 **Límite**: para iniciar sesión sola, la clave tiene que descifrarse en la memoria del Hub mientras está desbloqueado. Quien ya sea administrador de tu PC en ese momento (o un virus con ese permiso) podría extraerla; ningún programa puede impedirlo. Con el Hub bloqueado por reinicio, solo queda el archivo cifrado. Usá una contraseña maestra larga y cifrá el disco con BitLocker o LUKS.
 

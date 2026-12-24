@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Action } from './ui.tsx'
+import { Action, Icon } from './ui.tsx'
 import { api, type PublicClient, type PublicDevice } from './api.ts'
 
 const NATIVE: Record<string, string> = { rdp: 'Escritorio remoto', vnc: 'Visor VNC', ssh: 'Terminal', telnet: 'Terminal', web: 'el navegador' }
@@ -106,9 +106,10 @@ export function KeyDialog({ client, device, ensureVpn, onClose, onDone }: {
   )
 }
 
-export function DeviceMenu({ device, disabled, onEdit, onCopy, onPort, onKey }: { device: PublicDevice; disabled: boolean; onEdit: () => void; onCopy: () => void; onPort: () => unknown; onKey: () => void }) {
+export function DeviceMenu({ device, disabled, onOpen, onNative, onEdit, onCopy, onPort, onKey }: { device: PublicDevice; disabled: boolean; onOpen: () => unknown; onNative: () => unknown; onEdit: () => void; onCopy: () => void; onPort: () => unknown; onKey: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const run = async (what: () => unknown) => { setBusy(true); try { await what() } finally { setBusy(false) } }
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -118,11 +119,14 @@ export function DeviceMenu({ device, disabled, onEdit, onCopy, onPort, onKey }: 
   }, [open])
   return (
     <div className="menu">
-      <Action busy={busy} disabled={disabled} aria-expanded={open} aria-label={`Más opciones de ${device.name}`} onClick={e => { e.stopPropagation(); setOpen(!open) }}>{busy ? '' : '⋯'}</Action>
+      <Action busy={busy} disabled={disabled} aria-expanded={open} aria-label={`Más opciones de ${device.name}`} className="tool" title="Más opciones" onClick={e => { e.stopPropagation(); setOpen(!open) }}>{!busy && <Icon name="more" />}</Action>
       {open && <div className="pop">
+        {device.protocol !== 'web' && <button onClick={() => run(onOpen)}>Abrir en la web</button>}
+        <button onClick={() => run(onNative)}>Abrir con {nativeName(device)}</button>
+        <hr />
         <button onClick={onEdit}>Editar</button>
         <button onClick={onCopy}>Duplicar</button>
-        <button onClick={async () => { setBusy(true); try { await onPort() } finally { setBusy(false) } }}>Usar en otro programa</button>
+        <button onClick={() => run(onPort)}>Usar en otro programa</button>
         {device.protocol === 'ssh' && <button onClick={onKey}>{device.keyInfo ? 'Ver o renovar clave SSH' : 'Crear clave SSH'}</button>}
       </div>}
     </div>
