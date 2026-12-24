@@ -7,6 +7,7 @@ import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
 import { Notes } from './Notes.tsx'
 import { Session } from './Session.tsx'
+import { Settings } from './Settings.tsx'
 import { Action, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
@@ -14,29 +15,54 @@ type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export const tint = (hue = 0) => ({ '--h': hue }) as CSSProperties
 
+/** Avisa cuando pasa el tiempo sin que nadie use el Hub, en ninguna de sus pestañas. 0 = nunca. */
+function useIdle(minutes: number, onIdle: () => void) {
+  useEffect(() => {
+    if (!minutes) return
+    const KEY = 'actividad', events = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const
+    let last = 0, told = 0
+    const touch = () => { last = Date.now(); if (last - told > 5000) { told = last; try { localStorage.setItem(KEY, String(last)) } catch { /* bloqueado: vale solo esta pestaña */ } } }
+    const look = () => {
+      let others = 0
+      try { others = Number(localStorage.getItem(KEY)) || 0 } catch { /* ídem */ }
+      if (Date.now() - Math.max(last, others) > minutes * 60_000) onIdle()
+    }
+    touch()
+    for (const e of events) window.addEventListener(e, touch, { capture: true, passive: true })
+    const t = setInterval(look, 5000)
+    return () => { clearInterval(t); for (const e of events) window.removeEventListener(e, touch, { capture: true }) }
+  }, [minutes, onIdle])
+}
+
 export function App() {
-  const [session, setSession] = useState<{ initialized: boolean; authed: boolean; boot: string; update: string } | null>(null)
+  const [session, setSession] = useState<{ initialized: boolean; authed: boolean; locked: boolean; lockMinutes: number; boot: string; update: string } | null>(null)
   const boot = useRef('')
+  /** El Hub ya se abrió en esta pestaña: al bloquearse por inactividad queda detrás, con sus sesiones. */
+  const live = useRef(false)
   const [down, setDown] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const check = useCallback(() => {
     return api('GET', '/session').then(s => {
       // El Hub se reinició: puede haber cambiado también la web.
       if (boot.current && s.boot !== boot.current) { location.reload(); return }
-      boot.current = s.boot; setSession(s); setDown(false)
-    }, () => setDown(true))
+      boot.current = s.boot; live.current = s.authed || (s.locked && live.current); setSession(s); setDown(false)
+    }, () => { if (!live.current) setDown(true) })
   }, [])
   useEffect(() => {
     check()
     window.addEventListener('hub:locked', check)
     return () => window.removeEventListener('hub:locked', check)
   }, [check])
+  useIdle(session?.authed ? session.lockMinutes : 0, useCallback(() => { void api('POST', '/lock', {}).then(check, check) }, [check]))
   if (down) return <main className="login"><form onSubmit={e => { e.preventDefault(); setRetrying(true); void check().finally(() => setRetrying(false)) }}><h1>El Hub no responde</h1><p className="muted">Revisá que Docker esté encendido.</p><Action type="submit" className="primary" busy={retrying}>{retrying ? 'Reintentando…' : 'Reintentar'}</Action></form></main>
   if (!session) return <Loading>Abriendo Admin Hub…</Loading>
-  return session.authed ? <Hub onLogout={check} /> : <Login initialized={session.initialized} notice={updateResult(session.update)} onDone={check} />
+  return <>
+    {live.current && <Hub onLogout={check} onLock={check} />}
+    {!session.authed && <Login key={String(live.current)} initialized={session.initialized} idle={session.locked} over={live.current} notice={updateResult(session.update)} onDone={check} />}
+  </>
 }
 
-function Hub({ onLogout }: { onLogout: () => void }) {
+function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void }) {
   const [clients, setClients] = useState<PublicClient[] | null>(null)
   const [drivers, setDrivers] = useState<Drivers>([])
   const [statuses, setStatuses] = useState<Statuses>({})
@@ -219,7 +245,10 @@ function Hub({ onLogout }: { onLogout: () => void }) {
             {!shown.length && query && <li className="muted pad">Nada coincide con “{query}”.</li>}
           </ul>
           <footer>
-            <Updates sessions={tabs.filter(t => t.kind === 'session').length} onError={fail} />
+            <div className="extras">
+              <Settings onError={fail} onLock={onLock} />
+              <Updates sessions={tabs.filter(t => t.kind === 'session').length} onError={fail} />
+            </div>
             <button className="primary" onClick={() => setEditing('new')}>Nuevo cliente</button>
             <Action className="ghost" onClick={async () => { await api('POST', '/logout', {}).catch(fail); onLogout() }}>Bloquear</Action>
           </footer>

@@ -59,7 +59,11 @@ export function screenSize(q: URLSearchParams) {
   return { w: num('w', 1280, 7680), h: num('h', 720, 4320) }
 }
 
-export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams) {
+/** Lo que el navegador responde solo, sin que nadie toque nada. */
+const PASSIVE = /^(4\.sync,\d+\.\d+(,\d+\.\d+)?;|3\.nop;|3\.ack,\d+\.\d+,\d+\.[\w ]*,\d+\.\d+;)+$/
+
+/** Mientras `allowed` da falso (Hub bloqueado), la sesión sigue viva pero no recibe teclado, mouse ni portapapeles. */
+export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams, allowed: () => boolean) {
   const { w, h } = screenSize(q)
   const timezone = /^[\w/+-]{1,64}$/.test(q.get('tz') ?? '') ? q.get('tz')! : 'UTC'
   const sock = connect({ host, port: 4822 })
@@ -102,7 +106,7 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
   ws.on('message', m => {
     const text = m.toString()
     if (text.startsWith('0.,')) { ws.send(text); return } // ping del navegador
-    if (ready) sock.write(text)
+    if (ready && (allowed() || PASSIVE.test(text))) sock.write(text)
   })
   ws.on('close', () => sock.destroy())
   ws.on('error', () => sock.destroy())

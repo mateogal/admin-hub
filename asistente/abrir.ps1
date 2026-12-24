@@ -98,6 +98,20 @@ function Get-Tree([string]$Dir) {
   $sb.ToString()
 }
 
+# Copia de seguridad del Hub: un archivo cifrado por día. Solo escribe y borra archivos con ese nombre, y deja los últimos 30.
+function Save-Copy([string]$Dir, [string]$Nombre, [string]$Contenido) {
+  if ($Nombre -cnotmatch '^adminhub-[0-9a-f]{8}$' -or -not $Contenido.StartsWith('{"version":')) { throw 'copia no válida' }
+  if (-not [System.IO.Directory]::Exists($Dir)) { throw (New-Object System.IO.DirectoryNotFoundException) }
+  $destino = [System.IO.Path]::Combine($Dir, "$Nombre-$(Get-Date -Format 'yyyy-MM-dd').json")
+  try {
+    [System.IO.File]::WriteAllText("$destino.tmp", $Contenido)
+    [System.IO.File]::Copy("$destino.tmp", $destino, $true)
+  } finally { if ([System.IO.File]::Exists("$destino.tmp")) { [System.IO.File]::Delete("$destino.tmp") } }
+  $copias = @([System.IO.Directory]::GetFiles($Dir, "$Nombre-*.json") | Where-Object { $_ -match '-\d{4}-\d\d-\d\d\.json$' } | Sort-Object -Descending)
+  $copias | Select-Object -Skip 30 | ForEach-Object { [System.IO.File]::Delete($_) }
+  'ok'
+}
+
 # Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
 $script:anterior = ''
 function Invoke-Tool([string]$Programa, [string[]]$Argumentos) {
@@ -192,6 +206,7 @@ function Start-DocsService([string]$Clave) {
           $ruta = Resolve-Doc $t.raiz $t.ruta
           if ($t.accion -eq 'listar') { $salida = Get-Listing $ruta }
           elseif ($t.accion -eq 'recorrer') { $salida = Get-Tree $ruta }
+          elseif ($t.accion -eq 'guardar') { $salida = Save-Copy $ruta $t.nombre $t.contenido }
           elseif ($t.accion -eq 'leer') { $origen = New-Object System.IO.FileStream($ruta, 'Open', 'Read', 'ReadWrite, Delete') }
           else { throw 'acción desconocida' }
         }

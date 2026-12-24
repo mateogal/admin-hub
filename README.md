@@ -99,7 +99,7 @@ Es opcional. Copiá `.env.example` como `.env`, editalo y volvé a ejecutar `doc
 
 ### Primer ingreso
 
-Creá la contraseña maestra (10 caracteres o más). Cifra todos los datos y **no se puede recuperar**: guardala en un lugar seguro. El Hub la pide otra vez cada vez que se reinicia.
+Creá la contraseña maestra (10 caracteres o más). Cifra todos los datos y **no se puede recuperar**: guardala en un lugar seguro. El Hub la pide otra vez cada vez que se reinicia. Si venís de otro PC, tocá **Ya tengo una copia de seguridad**.
 
 ### Agregar un cliente
 
@@ -136,6 +136,8 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Elegir otra carpeta | **Cambiar carpeta**, en la ficha del cliente |
 
 **Bloquear** cierra la sesión web, pero no desconecta las VPN.
+
+Tras 30 minutos sin uso, el Hub se bloquea solo. En ese caso las sesiones abiertas siguen detrás, sin aceptar teclado ni mouse, y al ingresar la contraseña seguís donde estabas. El tiempo se cambia en **Ajustes**. No cuenta lo que hagas en otros programas del PC.
 
 ### Navegador en la red del cliente
 
@@ -223,7 +225,25 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 | Ver el registro del Hub | `docker compose logs -f` |
 | Detener el Hub | `docker compose down` (desconectá antes las VPN desde la web) |
 
-**Copia de seguridad**: guardá la carpeta `data`. Para mudarte de equipo, copiala dentro del proyecto nuevo y usá la misma contraseña maestra.
+### Copias de seguridad
+
+El Hub guarda una copia por día en `data/copias`, cifrada, y conserva las últimas 30. Para no depender de un solo disco, en **Ajustes → Elegir carpeta** indicá otro disco o una carpeta de red.
+
+- La copia del día se actualiza sola cuando hay cambios, mientras el asistente está en uso. Si algo falla, el botón **Ajustes** pasa a decir **Revisá las copias**.
+- Varias personas pueden usar la misma carpeta: cada instalación guarda archivos con su propio nombre.
+- No incluye los documentos de los clientes, solo su ubicación.
+
+| Quiero… | Cómo |
+|---|---|
+| Volver a como estaba otro día | **Ajustes → Restaurar…** y elegir la fecha |
+| Usar una copia de la carpeta elegida | **Ajustes → Restaurar… → Elegir un archivo** |
+| Mudarme de PC | En la instalación nueva, **Ya tengo una copia de seguridad** |
+
+Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda en uso. Antes de reemplazar los datos se guarda lo que había, por si querés deshacerlo.
+
+### Cambiar la contraseña maestra
+
+**Ajustes → Cambiar contraseña**. Las copias anteriores se siguen abriendo con la vieja: si alguien la conoce, borralas de `data/copias` y de la carpeta que hayas elegido.
 
 ## Problemas frecuentes
 
@@ -254,7 +274,7 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 - Cambiar el destino de una clave guardada exige la contraseña maestra, para que nadie la desvíe a otro servidor.
 - Las claves se borran del contenedor de la VPN apenas conecta. Las claves SSH pasan a un agente, que firma pero no las entrega.
 - SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
-- Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al bloquear o tras 30 minutos sin uso.
+- Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y los documentos no se modifican ni se copian. Lo único que escribe el asistente son las [copias de seguridad](#copias-de-seguridad), cifradas, en la carpeta que elijas. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al tocar **Bloquear** o tras 30 minutos sin uso.
 - El proxy de **Navegador** no pide clave y queda abierto mientras dure la VPN: otros programas de tu equipo podrían usarlo para llegar a la red del cliente. No da acceso a las claves guardadas ni a los servicios internos del Hub.
 - Mientras usás un programa del PC o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
 

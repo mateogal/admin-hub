@@ -54,6 +54,16 @@ recorrer() {
   if [ "${s[0]}" = 124 ] || [ "${s[0]}" = 141 ]; then echo '!'; fi
 }
 
+# Copia de seguridad del Hub: un archivo cifrado por día. Solo escribe y borra archivos con ese nombre, y deja los últimos 30.
+guardar() { # carpeta, nombre, contenido
+  local destino v
+  [[ $2 =~ ^adminhub-[0-9a-f]{8}$ && $3 == '{"version":'* ]] || { echo no-disponible; return; }
+  [ -w "$1" ] || { echo sin-permiso; return; }
+  destino=${1%/}/$2-$(date +%F).json
+  if ! { (umask 077; printf '%s' "$3" > "$destino.tmp") && mv -f -- "$destino.tmp" "$destino"; } 2>/dev/null; then rm -f -- "$destino.tmp"; echo no-disponible; return; fi
+  for v in "${1%/}/$2"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json; do printf '%s\n' "$v"; done | sort | head -n -30 | while IFS= read -r v; do rm -f -- "$v"; done
+}
+
 # Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
 anterior=''
 en_git() {
@@ -122,6 +132,7 @@ servicio() { # clave
       elif [ "$accion" != leer ] && [ ! -d "$ruta" ]; then error=no-existe
       elif [ ! -r "$ruta" ]; then error=sin-permiso; fi
     fi
+    if [ "$accion" = guardar ] && [ -z "$error" ]; then error=$(guardar "$ruta" "$(dato nombre)" "$(dato contenido)"); fi
     if [ -n "$error" ]; then "${pedir[@]}" -H "X-AdminHub-Error: $error" -d '' "$url/result/$id"
     else
       case $accion in
@@ -129,6 +140,7 @@ servicio() { # clave
         listar) printf 'r\t%s\n' "$ruta"; find -H "$ruta" -mindepth 1 -maxdepth 1 -printf '%Y\t%s\t%T@\t%f\n' 2>/dev/null ;;
         recorrer) recorrer "$ruta" ;;
         leer) cat -- "$ruta" ;;
+        guardar) echo ok ;;
       esac | "${pedir[@]}" -T - "$url/result/$id"
     fi >/dev/null 2>&1
   done

@@ -9,8 +9,8 @@ interface Job { id: string; text: string; long: boolean; resolve: (r: IncomingMe
 const IDLE = 30 * 60_000
 const ERRORS: Record<string, [number, string]> = {
   'no-existe': [404, 'No se encontró esa carpeta o archivo'],
-  'sin-permiso': [403, 'Tu usuario no tiene permiso para ver esa ubicación'],
-  'no-disponible': [502, 'No se pudo leer esa ubicación. Si está en la red, revisá la conexión'],
+  'sin-permiso': [403, 'Tu usuario no tiene permiso para usar esa ubicación'],
+  'no-disponible': [502, 'No se pudo usar esa ubicación. Si está en la red, revisá la conexión'],
 }
 
 let next = '', current = ''

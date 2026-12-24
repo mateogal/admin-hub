@@ -11,7 +11,7 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
 
 Programa del PC ── 127.0.0.1:8430-8449 ── Hub ── relay :4823 en vpn-<A> ── equipo
 Navegador ── adminhub://abrir/<pase> ── asistente ── POST /api/launch/<pase> ── Hub
-asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas del PC y de la red
+asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas del PC y de la red, guarda copias
 ```
 
 ## Decisiones
@@ -22,6 +22,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `guacd` comparte la red del contenedor VPN | Llega a los equipos sin publicar puertos ni tocar las rutas del PC |
 | Redes 198.18.0.0/15 | Rango reservado para pruebas: no coincide con redes de clientes |
 | El estado se lee de Docker | El `HEALTHCHECK` del plugin dice si el túnel está activo; las VPN sobreviven al reinicio del Hub |
+| El bloqueo por inactividad no cierra las sesiones | Cortaría procesos en curso por SSH. La web queda tapada y `guac.ts` descarta el teclado, el mouse y el portapapeles hasta ingresar la contraseña |
 | Un único archivo cifrado, sin base de datos | Pocos datos; copia de seguridad trivial y nada legible en disco |
 | Consola SSH en un contenedor propio | `guacd` no soporta X11: `ssh -Y` corre sobre una pantalla virtual (Xvnc) que `guacd` muestra por VNC |
 | Asistente con enlace `adminhub://` | Un navegador no puede abrir programas ni archivos locales. El asistente es un script por sistema, que solo corre mientras se usa la web |
@@ -40,6 +41,10 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
 **Comprobar equipos** (`gateway.reach`): la ficha abierta lo pide cada 30 segundos y un `docker exec` prueba desde el contenedor VPN. La primera vez abre el puerto y mira por qué interfaz sale; después alcanza con un ping, porque conectarse seguido llena los registros y algunos servidores bloquean a quien no inicia sesión. El puerto se vuelve a probar cada 10 minutos, cada 2 si el equipo no contesta ping, siempre que esté en rojo, y con **Comprobar**.
+
+**Copias** (`backup.ts`): cada minuto, si `vault.json` cambió, se guarda tal cual en `data/copias/<fecha>.json` y, con una carpeta elegida, el asistente la escribe ahí (`guardar`). El nombre lleva un identificador de la instalación. Restaurar guarda antes `antes-de-restaurar.json` y conserva los ajustes de este PC. `/api/restore` funciona sin sesión solo si todavía no hay datos.
+
+**Bloqueo** (`/lock`): la web avisa tras el tiempo sin actividad; el servidor también bloquea si la web deja de preguntar, por ejemplo con el PC suspendido. La sesión queda marcada y al ingresar la contraseña sigue la misma, por eso los WebSocket abiertos se reactivan.
 
 **Notas** (`/notes`): bloc general, en el mismo archivo cifrado que los clientes. Cada guardado indica la versión de la que parte; si otra pestaña guardó antes, responde 409 y la web pregunta cuál queda.
 
@@ -65,6 +70,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 |---|---|
 | `hub/server/index.ts` | Rutas HTTP, sesión, cabeceras y WebSocket |
 | `hub/server/vault.ts` | Cifrado y persistencia |
+| `hub/server/backup.ts` | Copias de seguridad |
 | `hub/server/clients.ts` | Validación del formulario y vista pública sin secretos |
 | `hub/server/gateway.ts` | Redes y contenedores de cada cliente |
 | `hub/server/drivers.ts` | Lectura y construcción de plugins |
@@ -89,6 +95,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 - Ningún secreto sale por la API. Reenviar uno guardado a otro destino responde 428 hasta recibir la contraseña maestra.
 - `POST /api/launch` no usa la sesión: exige el pase y la cabecera `X-AdminHub-Asistente`, que una web ajena no puede enviar.
 - El asistente valida todo lo que recibe, no sale de la carpeta de documentos y, en vez de ejecutar un programa, abre su carpeta.
+- Las copias son el archivo cifrado: el asistente recibe datos que no puede leer. Solo escribe y borra archivos `adminhub-<id>-<fecha>.json`.
 - Para actualizar, el Hub solo elige entre acciones fijas del asistente: no le manda comandos, rutas ni direcciones de repositorio.
 - El relevo (`relay.sh`) rechaza 127.0.0.0/8, 169.254.0.0/16 y 198.18.0.0/15 después de resolver el nombre: una página del navegador no puede llegar a `guacd` ni a la red del Hub.
 - El firewall del contenedor VPN rechaza lo que entra desde la red del cliente; solo el Hub llega a `guacd`.

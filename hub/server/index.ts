@@ -4,6 +4,7 @@ import path from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { WebSocketServer, type WebSocket } from 'ws'
 import * as assistant from './assistant.ts'
+import * as backup from './backup.ts'
 import * as clients from './clients.ts'
 import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
@@ -18,7 +19,9 @@ import { HttpError, type Client, type Device, type Driver } from './types.ts'
 
 const COOKIE = `${process.env.HUB_PREFIX ?? 'adminhub'}_sid`
 const HOURS_12 = 12 * 3600_000
-const sessions = new Map<string, number>()
+/** `locked`: bloqueada por inactividad. Conserva sus sesiones abiertas, pero no autoriza nada hasta ingresar la contraseña. */
+const sessions = new Map<string, { last: number; locked: boolean }>()
+const lockMinutes = () => vault.settings().lockMinutes ?? 30
 
 // Solo nombres locales: evita que una página externa llegue al Hub por DNS rebinding.
 const localHost = (req: IncomingMessage) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')
@@ -29,9 +32,13 @@ function sid(req: IncomingMessage) {
   return m?.slice(COOKIE.length + 1) ?? ''
 }
 function authed(req: IncomingMessage) {
-  const id = sid(req), last = sessions.get(id)
-  if (!last || Date.now() - last > HOURS_12) { sessions.delete(id); return false }
-  sessions.set(id, Date.now())
+  const id = sid(req), s = sessions.get(id)
+  if (!s || s.locked) return false
+  // La web abierta pregunta seguido: un silencio largo es que se cerró o que el PC se suspendió.
+  const idle = Date.now() - s.last
+  if (lockMinutes() && idle > lockMinutes() * 60_000) { s.locked = true; return false }
+  if (idle > HOURS_12) { sessions.delete(id); return false }
+  s.last = Date.now()
   return true
 }
 
@@ -45,29 +52,34 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN')
   next()
 })
+app.use('/api/restore', express.json({ limit: '64mb' }))
 app.use(express.json({ limit: '2mb' }))
 
-function login(res: Response) {
+function login(req: Request, res: Response) {
+  const s = sessions.get(sid(req))
+  if (s?.locked) { s.locked = false; s.last = Date.now(); res.json({ ok: true }); return }
   const id = randomBytes(32).toString('base64url')
-  sessions.set(id, Date.now())
+  sessions.set(id, { last: Date.now(), locked: false })
   res.cookie(COOKIE, id, { httpOnly: true, sameSite: 'strict', path: '/' })
   res.json({ ok: true })
 }
 
-app.get('/api/session', (req, res) => { res.json({ initialized: vault.exists(), authed: authed(req), boot: updates.boot, update: process.env.HUB_UPDATE ?? '' }) })
-app.post('/api/setup', async (req, res) => {
-  const p = req.body?.password
+app.get('/api/session', (req, res) => { const ok = authed(req); res.json({ initialized: vault.exists(), authed: ok, locked: !!sessions.get(sid(req))?.locked, lockMinutes: ok ? lockMinutes() : 0, boot: updates.boot, update: process.env.HUB_UPDATE ?? '' }) })
+function strong(p: unknown) {
   if (typeof p !== 'string' || p.length < 10) throw new HttpError(400, 'Usá al menos 10 caracteres')
-  await vault.create(p)
-  login(res)
+  return p
+}
+app.post('/api/setup', async (req, res) => {
+  await vault.create(strong(req.body?.password))
+  login(req, res)
 })
 
 let attempt: Promise<unknown> = Promise.resolve()
 /** Comprueba la contraseña maestra: de a un intento por vez y con demora al fallar. */
-async function master(password: unknown) {
+async function master(password: unknown, test = vault.unlock) {
   const p = String(password ?? '')
   const run = attempt.then(async () => {
-    const ok = await vault.unlock(p)
+    const ok = await test(p)
     if (!ok) await new Promise(r => setTimeout(r, 1000))
     return ok
   })
@@ -76,7 +88,17 @@ async function master(password: unknown) {
 }
 app.post('/api/login', async (req, res) => {
   if (!(await master(req.body?.password))) throw new HttpError(401, 'Contraseña incorrecta')
-  login(res)
+  login(req, res)
+})
+// Sin datos todavía, sirve para empezar en un PC nuevo; con datos, hay que haber ingresado.
+app.post('/api/restore', async (req, res) => {
+  if (vault.exists() && !authed(req)) throw new HttpError(401, 'Iniciá sesión')
+  const text = req.body?.name ? await backup.read(String(req.body.name)) : String(req.body?.text ?? '')
+  const before = vault.clients().map(c => c.id)
+  if (!(await master(req.body?.password, p => vault.restore(text, p)))) throw new HttpError(400, 'Esa no es la contraseña maestra con la que se hizo la copia')
+  for (const id of before) if (!vault.clients().some(c => c.id === id)) await gateway.destroy(id).catch(e => console.error('Restaurar:', e.message))
+  sessions.clear()
+  login(req, res)
 })
 app.post('/api/logout', (req, res) => { sessions.delete(sid(req)); if (!sessions.size) assistant.stop(); res.clearCookie(COOKIE); res.json({ ok: true }) })
 
@@ -92,6 +114,27 @@ app.post('/api/assistant/next', (req, res) => { assistant.poll(helperKey(req), r
 app.post('/api/assistant/result/:id', (req, res) => { assistant.answer(helperKey(req), req.params.id, req, res) })
 
 app.use('/api', (req, _res, next) => { next(authed(req) ? undefined : new HttpError(401, 'Iniciá sesión')) })
+
+app.post('/api/lock', (req, res) => { sessions.get(sid(req))!.locked = true; res.json({ ok: true }) })
+app.post('/api/password', async (req, res) => {
+  const next = strong(req.body?.next)
+  if (!(await master(req.body?.current))) throw new HttpError(400, 'La contraseña actual no es correcta')
+  await vault.rekey(next)
+  for (const id of sessions.keys()) if (id !== sid(req)) sessions.delete(id)
+  backup.run().catch(() => {})   // si falta el asistente, queda pendiente
+  res.json({ ok: true })
+})
+app.get('/api/settings', async (_req, res) => { res.json({ lockMinutes: lockMinutes(), backup: await backup.state() }) })
+app.put('/api/settings', async (req, res) => {
+  const { lockMinutes: minutes, backupDir } = req.body ?? {}
+  if (minutes !== undefined) {
+    if (![0, 5, 15, 30, 60, 120].includes(minutes)) throw new HttpError(400, 'Ese tiempo no es válido')
+    await vault.change(() => { vault.settings().lockMinutes = minutes })
+  }
+  if (typeof backupDir === 'string') await backup.choose(backupDir)
+  res.json({ ok: true })
+})
+app.post('/api/backups', async (_req, res) => { await backup.run(); res.json({ ok: true }) })
 
 app.get('/api/drivers', async (_req, res) => { res.json(await drivers.list()) })
 app.get('/api/status', async (_req, res) => { res.json(await gateway.statuses()) })
@@ -342,7 +385,7 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) ? `Error interno: ${err?.message ?? err}` : err.message })
 })
 
-async function openGraphical(ws: WebSocket, client: Client, device: Device, q: URLSearchParams) {
+async function openGraphical(ws: WebSocket, client: Client, device: Device, q: URLSearchParams, allowed: () => boolean) {
   let closed = false
   let close: (() => Promise<void>) | undefined
   const end = () => { close?.().catch(e => console.error('Consola gráfica:', e.message)); close = undefined }
@@ -356,7 +399,7 @@ async function openGraphical(ws: WebSocket, client: Client, device: Device, q: U
     const x = await gateway.openX11(client, device, `${w}x${h}`)
     close = x.close
     if (closed) end()
-    else { watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q) }
+    else { watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q, allowed) }
   } catch (e) {
     console.error('Consola gráfica:', (e as Error).message)
     if (!closed) { ws.send(encode('error', (e as Error).message, '512')); ws.close() }
@@ -376,14 +419,16 @@ server.on('upgrade', async (req, socket, head) => {
     const device = client.devices.find(d => d.id === url.searchParams.get('device'))
     if (!device || device.protocol === 'web') return deny('404 Not Found')
     await gateway.attachHub(client)
+    const id = sid(req), allowed = () => sessions.get(id)?.locked === false
     wss.handleUpgrade(req, socket, head, ws => {
-      if (gateway.usesX11(device)) void openGraphical(ws, client, device, url.searchParams)
-      else bridge(ws, gateway.vpnHost(client), device, url.searchParams)
+      if (gateway.usesX11(device)) void openGraphical(ws, client, device, url.searchParams, allowed)
+      else bridge(ws, gateway.vpnHost(client), device, url.searchParams, allowed)
     })
   } catch (e) { console.error('Túnel:', (e as Error).message); deny('502 Bad Gateway') }
 })
 await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
 gateway.pruneImages()
+backup.watch()
 updates.cleanup().catch(e => console.error('Limpieza:', e.message))
 // Un error suelto no puede tirar el Hub: cerraría las sesiones y volvería a pedir la contraseña.
 process.on('unhandledRejection', e => console.error('Error sin atender:', e))

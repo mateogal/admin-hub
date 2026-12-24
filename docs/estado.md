@@ -21,6 +21,9 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Instaladores con el archivo suelto: en Windows 11 con Git y Docker ya instalados, y en un Debian vacío dentro de un contenedor. Repetirlos conserva los datos. Falta probar en Windows la instalación de Git y Docker con winget, y en Linux un equipo con escritorio.
 - Si Docker Hub rechaza una consulta de actualizaciones, el Hub sigue en marcha y muestra el motivo.
 - Equipos editados aparte del cliente: agregar, editar, duplicar y eliminar, sin perder claves ni poder desviarlas.
+- Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.
+- Cambio de contraseña maestra: cierra los otros ingresos y las copias viejas siguen abriendo con la anterior.
+- Bloqueo por inactividad: tapa la web, corta el teclado en el servidor y al volver sigue la misma sesión SSH.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar
@@ -31,6 +34,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Linux nativo y macOS.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
 - Telnet.
+- Copias de seguridad en una carpeta de red real.
 - Detección de una versión nueva de `guacd` o de Node cuando exista (se probó solo que hoy no hay).
 - El asistente en un escritorio Linux real, y su apertura desde el navegador en Windows (se probó llamándolo directamente).
 - Claves RSA 4096 contra un servidor antiguo.
@@ -44,7 +48,6 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Reconexión automática de una VPN caída.
 - Verificar la identidad del servidor también en la terminal SSH clásica.
 - Inicio de sesión de Telnet en la terminal del PC.
-- Cambiar la contraseña maestra.
 
 ## Descartado
 

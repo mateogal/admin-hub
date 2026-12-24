@@ -37,7 +37,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 ## Reglas de seguridad
 
 - No leas, muestres ni subas `data/`, `documentos/` ni `.env`: son datos reales de clientes. Para probar, usá el laboratorio.
-- Ningún secreto va al asistente ni a los programas externos. Reenviar uno a otro destino exige la contraseña maestra (`clients.parse` → `sensitive`).
+- Ningún secreto va al asistente ni a los programas externos. Las copias de seguridad sí pasan por el asistente, siempre cifradas. Reenviar uno a otro destino exige la contraseña maestra (`clients.parse` → `sensitive`).
 - Ningún secreto va al navegador (`clients.publicView`), a variables de entorno ni a los registros.
 - El Hub escucha solo en `127.0.0.1`. No cambies eso ni las verificaciones de `Host` y `Origin`.
 - Los datos guardados deben seguir abriéndose: los campos nuevos son opcionales y tienen un valor por defecto.

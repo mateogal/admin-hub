@@ -1,7 +1,7 @@
 // Prueba integral: node lab/run.mjs        (crea y prueba)
 //                  node lab/run.mjs clean  (borra todo lo del laboratorio)
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
@@ -20,7 +20,7 @@ const compose = (...a) => execFileSync('docker', ['compose', '-p', P, '-f', path
 async function clean() {
   const ids = (await docker('ps', '-aq', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)
   if (ids.length) await docker('rm', '-f', ...ids)
-  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-c`, `${P}-srv-uso`).catch(() => {})
+  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-c`, `${P}-srv-uso`, `${P}-hub-nuevo`).catch(() => {})
   for (const n of (await docker('network', 'ls', '-q', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)) await docker('network', 'rm', n)
   await docker('network', 'rm', `${P}_default`).catch(() => {})
   if (existsSync(marker)) { const d = readFileSync(marker, 'utf8'); if (path.basename(d).startsWith('adminhub-lab-')) rmSync(d, { recursive: true, force: true }); rmSync(marker) }
@@ -112,6 +112,25 @@ const { devices: _d, ...plainA } = (await api('GET', '/clients')).json.find(c =>
 await api('PUT', `/clients/${A}`, plainA)
 ok('favoritos: agregar, quitar y conservarlos al editar el cliente', await pins() === 'Redes/Contrato año 2026.docx,Redes/', await pins())
 ok('un favorito no puede salir de la carpeta', (await pin('../secreto.txt', true)).status === 404 && (await pin('', true)).status === 400)
+// Copias de seguridad: en este PC y en la carpeta elegida, por el asistente.
+const vaultFile = () => readFileSync(path.join(dir, 'data/vault.json'), 'utf8')
+const copyDir = path.join(dir, 'Copias de Año'); mkdirSync(copyDir)
+const backupState = async () => (await api('GET', '/settings')).json.backup
+const badDir = [await api('PUT', '/settings', { backupDir: path.join(dir, 'no existe') }), await api('PUT', '/settings', { backupDir: 'relativa' })]
+ok('una carpeta de copias que no sirve no queda elegida', badDir[0].status === 404 && badDir[1].status === 400 && (await backupState()).dir === '', badDir.map(x => x.text).join())
+const chosenDir = await api('PUT', '/settings', { backupDir: copyDir })
+const copyName = readdirSync(copyDir)[0] ?? '', copyId = copyName.slice(0, 17), b1 = await backupState()
+ok('guarda una copia cifrada en la carpeta elegida', chosenDir.status === 200 && /^adminhub-[0-9a-f]{8}-\d{4}-\d\d-\d\d\.json$/.test(copyName) && readFileSync(path.join(copyDir, copyName), 'utf8') === vaultFile() && !b1.pending && b1.at > 0 && b1.copies.length === 1, chosenDir.text + copyName + JSON.stringify(b1))
+for (let i = 1; i <= 32; i++) writeFileSync(path.join(copyDir, `${copyId}-2020-01-${String(i).padStart(2, '0')}.json`), 'x')
+const foreign = ['adminhub-00000000-2020-01-01.json', `${copyId}-propio.json`, 'contrato.docx']
+for (const n of foreign) writeFileSync(path.join(copyDir, n), 'x')
+await api('PUT', '/settings', { lockMinutes: 60 })
+const pendingBefore = (await backupState()).pending
+await api('POST', '/backups', {})
+const kept = readdirSync(copyDir)
+ok('conserva 30 copias y no toca otros archivos', pendingBefore && kept.length === 33 && foreign.every(n => kept.includes(n)) && kept.includes(copyName) && !kept.includes(`${copyId}-2020-01-03.json`) && kept.includes(`${copyId}-2020-01-04.json`), kept.join())
+await api('PUT', `/clients/${B}/notes`, { notes: 'cambio para la copia automática' })
+const autoAt = Date.now()
 const search = async q => names(await api('GET', `/clients/${A}/docs?q=${encodeURIComponent(q)}`)).join()
 ok('buscar documentos sin tildes', await search('conexion') === 'Diagrama de conexión.md' && await search('redes 2026') === 'Contrato año 2026.docx')
 ok('no se puede salir de la carpeta', (await api('GET', `/clients/${A}/file?path=${encodeURIComponent('../secreto.txt')}`)).status === 404)
@@ -249,6 +268,29 @@ ok('la VPN conectada ya no tiene credenciales en su contenedor', !/cfg|secret/.t
 const raw = (await api('POST', `/clients/${A}/devices/${sshOf(a).id}/port`, {})).json.port
 ok('puerto local para otros programas', /^SSH-/.test(await talk(raw, [[4, b => b.toString()]])))
 
+// Bloqueo por inactividad: la sesión sigue abierta, pero no recibe nada hasta ingresar la contraseña.
+{
+  const d = a.json.devices.find(d => d.protocol === 'ssh' && !d.x11)
+  const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${A}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
+  let alive = true, frames = 0
+  ws.onclose = () => { alive = false }
+  ws.onmessage = e => { for (const m of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) { frames++; ws.send(`4.sync,${m[1]};`) } }
+  const type = (text, before = '') => { for (const ch of text + '\r') { const k = String(ch === '\r' ? 0xff0d : ch.charCodeAt(0)); for (const p of [1, 0]) ws.send(`${before}3.key,${k.length}.${k},1.${p};`) } }
+  const has = f => docker('exec', `${P}-srv-a`, 'sh', '-c', `for i in 1 2 3 4 5 6 7 8; do test -e /tmp/${f} && echo si && exit; sleep 0.25; done; echo no`)
+  for (let i = 0; i < 60 && frames < 4; i++) await sleep(250)
+  await sleep(1000); type('touch /tmp/antes')
+  const first = await has('antes')
+  await api('POST', '/lock', {})
+  const locked = [(await api('GET', '/clients')).status, (await api('GET', '/session')).json]
+  type('touch /tmp/bloqueado'); type('touch /tmp/bloqueado', '3.nop;')
+  const during = await has('bloqueado'), sidBefore = cookie
+  await api('POST', '/login', { password: PASSWORD })
+  type('touch /tmp/despues')
+  const later = await has('despues')
+  ok('bloqueado, no hay acceso ni teclado; al volver sigue la misma sesión', first === 'si' && locked[0] === 401 && locked[1].locked && !locked[1].authed && during === 'no' && later === 'si' && alive && cookie === sidBefore, JSON.stringify([first, locked, during, later, alive]))
+  ws.close()
+}
+
 // Aplicación gráfica remota: escribe `xclock` en la consola y busca su ventana en la pantalla de esa sesión.
 const boxes = async id => (await docker('ps', '-q', '--filter', `label=${P}.client=${id}`, '--filter', `label=${P}.role=console`)).split('\n').filter(Boolean)
 async function graphical(client, d) {
@@ -337,6 +379,35 @@ for (let i = 0; i < 60; i++) { st = (await api('GET', '/status')).json; if (st[C
 ok('explica por qué falló una VPN', /No se pudo resolver/.test(st[C]?.message), JSON.stringify(st[C]))
 await api('DELETE', `/clients/${C}`)
 ok('borrar un cliente limpia Docker', !(await docker('ps', '-aq', '--filter', `label=${P}.client=${C}`)) && !(await docker('network', 'ls', '-q', '--filter', `label=${P}.client=${C}`)))
+
+let auto = await backupState()
+while (auto.at < autoAt && Date.now() - autoAt < 75_000) { await sleep(1000); auto = await backupState() }
+ok('copia sola los cambios, sin pedirlo', auto.at > autoAt && statSync(path.join(copyDir, copyName)).mtimeMs > autoAt, JSON.stringify(auto))
+
+// Contraseña maestra y restauración.
+const before = vaultFile(), OTHER = 'otra-clave-de-laboratorio', mineCookie = cookie
+await api('POST', '/login', { password: PASSWORD }); const otherCookie = cookie; cookie = mineCookie
+const wrongs = [(await api('POST', '/password', { current: 'incorrecta', next: OTHER })).status, (await api('POST', '/password', { current: PASSWORD, next: 'corta' })).status]
+const changed = await api('POST', '/password', { current: PASSWORD, next: OTHER })
+const still = (await api('GET', '/clients')).json?.length === 2
+cookie = otherCookie; const kicked = (await api('GET', '/clients')).status; cookie = mineCookie
+ok('cambia la contraseña maestra y cierra los otros ingresos', wrongs.join() === '400,400' && changed.status === 200 && still && kicked === 401 && vaultFile() !== before, JSON.stringify([wrongs, changed.text, still, kicked]))
+const tmp = await api('POST', '/clients', { name: 'Empresa Z', devices: [], vpn: { driver: 'directo', config: {} } })
+const notCopy = [(await api('POST', '/restore', { text: '{}', password: PASSWORD })).status, (await api('POST', '/restore', { text: before, password: OTHER })).status, (await api('POST', '/restore', { name: '../vault.json', password: OTHER })).status]
+const restored = await api('POST', '/restore', { text: before, password: PASSWORD })
+const now = (await api('GET', '/clients')).json?.map(c => c.name).sort().join(), stNow = (await api('GET', '/status')).json
+ok('restaura una copia con su contraseña, sin cortar las VPN', tmp.status === 201 && notCopy.join() === '400,400,404' && restored.status === 200 && now === 'Empresa A,Empresa B' && stNow?.[A]?.state === 'connected' && (await api('GET', '/settings')).json.lockMinutes === 60, JSON.stringify([tmp.text, notCopy, restored.text, now]))
+const undo = await api('POST', '/restore', { name: 'antes-de-restaurar.json', password: OTHER })
+const undone = (await api('GET', '/clients')).json?.length
+const redo = await api('POST', '/restore', { text: before, password: PASSWORD })
+ok('se puede deshacer una restauración', undo.status === 200 && undone === 3 && redo.status === 200, undo.text + undone)
+await docker('run', '-d', '--name', `${P}-hub-nuevo`, '--tmpfs', '/data', '-e', `HUB_PREFIX=${P}nuevo`, '-p', '127.0.0.1:8423:8420', `${P}/hub`)
+const fresh = (url, body, headers = {}) => fetch(`http://localhost:8423/api${url}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) })
+for (let i = 0; i < 40 && !(await fresh('/session').catch(() => null))?.ok; i++) await sleep(250)
+const born = await fresh('/restore', { text: before, password: PASSWORD })
+const moved = await (await fresh('/notes', null, { cookie: born.headers.get('set-cookie')?.split(';')[0] ?? '' })).text()
+ok('en un PC nuevo se puede empezar desde una copia, una sola vez', born.status === 200 && moved.includes('get system status') && (await fresh('/restore', { text: before, password: PASSWORD })).status === 401, moved)
+await docker('rm', '-f', `${P}-hub-nuevo`)
 
 compose('up', '-d', '--no-build', '--force-recreate', '--wait')
 ok('tras reiniciar el Hub pide la contraseña', (await api('GET', '/clients')).status === 401 && (await api('POST', '/login', { password: 'incorrecta' })).status === 401)
