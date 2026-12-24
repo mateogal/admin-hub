@@ -14,7 +14,7 @@ import { openProxy, openTunnel } from './tunnels.ts'
 import { bridge, encode, screenSize } from './guac.ts'
 import * as updates from './updates.ts'
 import * as vault from './vault.ts'
-import { HttpError, type Client, type Device } from './types.ts'
+import { HttpError, type Client, type Device, type Driver } from './types.ts'
 
 const COOKIE = `${process.env.HUB_PREFIX ?? 'adminhub'}_sid`
 const HOURS_12 = 12 * 3600_000
@@ -113,17 +113,56 @@ app.post('/api/clients', async (req, res) => {
   const c = await vault.change(all => { const { client } = clients.parse(req.body, ds, all); all.push(client); return client })
   res.status(201).json(clients.publicView(c, ds))
 })
-app.put('/api/clients/:id', async (req, res) => {
+/** Guarda un cambio del cliente. Si manda claves guardadas a otro destino, exige la contraseña maestra. */
+async function amend(id: string, given: unknown, make: (ds: Driver[], all: Client[], old: Client) => { client: Client; sensitive: boolean }) {
   const ds = await drivers.list()
-  const confirmed = req.body?.master ? await master(req.body.master) : false
-  if (req.body?.master && !confirmed) throw new HttpError(428, 'Contraseña maestra incorrecta')
+  const confirmed = given ? await master(given) : false
+  if (given && !confirmed) throw new HttpError(428, 'Contraseña maestra incorrecta')
   const c = await vault.change(all => {
-    const old = vault.client(req.params.id)
-    const { client, sensitive } = clients.parse(req.body, ds, all, old)
+    const old = vault.client(id)
+    const { client, sensitive } = make(ds, all, old)
     if (sensitive && !confirmed) throw new HttpError(428, 'Este cambio envía claves guardadas a otro destino. Confirmalo con tu contraseña maestra, o volvé a escribir esas claves.')
     return (all[all.indexOf(old)] = client)
   })
-  res.json(clients.publicView(c, ds))
+  return clients.publicView(c, ds)
+}
+app.put('/api/clients/:id', async (req, res) => {
+  res.json(await amend(req.params.id, req.body?.master, (ds, all, old) => clients.parse(req.body, ds, all, old)))
+})
+app.post('/api/clients/:id/devices', async (req, res) => {
+  res.status(201).json(await amend(req.params.id, req.body?.master, (ds, all, old) => clients.parseDevice(ds, all, old, undefined, req.body?.device)))
+})
+app.put('/api/clients/:id/devices/:device', async (req, res) => {
+  if (!req.body?.device) throw new HttpError(400, 'Faltan los datos del equipo')
+  res.json(await amend(req.params.id, req.body.master, (ds, all, old) => clients.parseDevice(ds, all, old, req.params.device, req.body.device)))
+})
+app.delete('/api/clients/:id/devices/:device', async (req, res) => {
+  res.json(await amend(req.params.id, undefined, (ds, all, old) => clients.parseDevice(ds, all, old, req.params.device, null)))
+})
+// Bloc de notas general
+const note = (id: string) => vault.notes().find(n => n.id === id) ?? (() => { throw new HttpError(404, 'Esa nota ya no existe') })()
+app.get('/api/notes', (_req, res) => { res.json(vault.notes()) })
+app.post('/api/notes', async (_req, res) => {
+  res.status(201).json(await vault.change(() => {
+    if (vault.notes().length >= 1000) throw new HttpError(400, 'Llegaste al máximo de 1000 notas')
+    const n = { id: randomBytes(5).toString('hex'), title: '', text: '', updated: Date.now() }
+    vault.notes().push(n)
+    return n
+  }))
+})
+app.put('/api/notes/:id', async (req, res) => {
+  const { title, text, base } = req.body ?? {}
+  if (typeof title !== 'string' || typeof text !== 'string') throw new HttpError(400, 'Faltan los datos de la nota')
+  res.json(await vault.change(() => {
+    const n = note(req.params.id)
+    // Con dos pestañas abiertas, la segunda no pisa lo que guardó la primera.
+    if (base !== n.updated) throw new HttpError(409, 'La nota cambió en otra pestaña')
+    return Object.assign(n, { title: title.slice(0, 120), text: text.slice(0, 200_000), updated: Math.max(Date.now(), n.updated + 1) })
+  }))
+})
+app.delete('/api/notes/:id', async (req, res) => {
+  await vault.change(() => { vault.notes().splice(vault.notes().indexOf(note(req.params.id)), 1) })
+  res.json({ ok: true })
 })
 app.put('/api/clients/:id/notes', async (req, res) => {
   await vault.change(() => { vault.client(req.params.id).notes = String(req.body?.notes ?? '').slice(0, 200_000) })
@@ -332,5 +371,7 @@ server.on('upgrade', async (req, socket, head) => {
 await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
 gateway.pruneImages()
 updates.cleanup().catch(e => console.error('Limpieza:', e.message))
+// Un error suelto no puede tirar el Hub: cerraría las sesiones y volvería a pedir la contraseña.
+process.on('unhandledRejection', e => console.error('Error sin atender:', e))
 server.listen(8420, '0.0.0.0', () => console.log('Admin Hub listo en el puerto 8420'))
 process.on('SIGTERM', () => { server.close(); process.exit(0) })

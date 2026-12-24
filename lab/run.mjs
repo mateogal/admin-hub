@@ -59,7 +59,7 @@ async function api(method, url, body, headers = {}) {
   const text = await r.text(); let json; try { json = JSON.parse(text) } catch {}
   return { status: r.status, json, text }
 }
-ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401)
+ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401 && (await api('GET', '/notes')).status === 401)
 ok('crear contraseña maestra', (await api('POST', '/setup', { password: PASSWORD })).status === 200)
 ok('rechaza otro origen', (await api('GET', '/clients', null, { origin: 'http://malo.example' })).status === 403)
 
@@ -133,6 +133,24 @@ ok('los pases sirven una sola vez y solo al asistente', (await launch(pass, {}))
 
 // Cambiar el destino conservando la clave guardada exige la contraseña maestra.
 const edit = async (id, change, extra = {}) => { const c = (await api('GET', '/clients')).json.find(c => c.id === id); change(c); return api('PUT', `/clients/${id}`, { ...c, ...extra }) }
+const n1 = (await api('POST', '/notes', {})).json
+const saved1 = await api('PUT', `/notes/${n1.id}`, { title: 'Comandos', text: 'get system status', base: n1.updated })
+ok('guarda notas generales', saved1.json?.text === 'get system status' && (await api('GET', '/notes')).json.length === 1, saved1.text)
+ok('una pestaña vieja no pisa la nota', (await api('PUT', `/notes/${n1.id}`, { title: '', text: 'vieja', base: n1.updated })).status === 409 && (await api('GET', '/notes')).json[0].title === 'Comandos')
+const n2 = (await api('POST', '/notes', {})).json
+ok('elimina una sola nota', (await api('DELETE', `/notes/${n2.id}`)).status === 200 && (await api('GET', '/notes')).json.map(n => n.id).join() === n1.id && (await api('DELETE', `/notes/${n2.id}`)).status === 404)
+const one = (id, d) => `/clients/${id}/devices${d ? `/${d.id}` : ''}`
+const plus = await api('POST', one(A), { device: { protocol: 'ssh', name: 'Suelto', host: '192.168.1.10', username: 'tecnico', password: 'lab-tecnico' } })
+const loose = plus.json?.devices?.at(-1)
+ok('agregar un equipo conserva los demás y sus claves', plus.status === 201 && plus.json.devices.length === 5 && plus.json.devices.every(d => d.hasPassword) && !/lab-tecnico/.test(plus.text), plus.text)
+const renamed = await api('PUT', one(A, loose), { device: { ...loose, name: 'Renombrado' } })
+ok('editar un equipo conserva su clave', renamed.json?.devices?.at(-1).name === 'Renombrado' && renamed.json.devices.at(-1).hasPassword, renamed.text)
+ok('desviar un equipo exige la contraseña maestra', (await api('PUT', one(A, loose), { device: { ...loose, host: '10.66.66.66' } })).status === 428 && (await api('PUT', one(A, loose), { device: { ...loose, host: '10.66.66.66' }, master: PASSWORD })).status === 200)
+const { devices: _, ...bareA } = plus.json
+ok('editar el cliente no toca sus equipos', (await api('PUT', `/clients/${A}`, bareA)).json?.devices?.length === 5)
+ok('ni permite desviar la VPN con claves de equipos', (await api('PUT', `/clients/${A}`, { ...bareA, vpn: { driver: 'wireguard', config: { config: 'otra' } } })).status === 428)
+const less = await api('DELETE', one(A, loose))
+ok('eliminar un equipo deja el resto', less.json?.devices?.length === 4 && less.json.devices.every(d => d.hasPassword) && (await api('PUT', one(A, loose), { device: loose })).status === 404, less.text)
 const evil = c => { c.devices[0].host = '10.66.66.66' }
 ok('no se puede desviar una clave guardada', (await edit(A, evil)).status === 428 && (await edit(A, evil, { master: 'incorrecta' })).status === 428)
 ok('ni desviando la VPN', (await edit(B, c => { c.vpn.config.host = '10.66.66.66' })).status === 428)
@@ -277,6 +295,14 @@ const wider = await edit(F, c => { c.devices.push(extra('192.168.1.10', 81), ext
 const reach = await api('POST', `/clients/${F}/check`, {})
 const seen = (wider.json?.devices ?? []).map(d => { const r = reach.json?.devices?.[d.id]; return r?.ok || r?.message })
 ok('explica qué equipos responden y por qué no', seen.length === 6 && seen[0] === true && seen[1] === true && /puerto 81 está cerrado/.test(seen[2]) && /Redes del cliente/.test(seen[3]) && /^No responde/.test(seen[4]) && /nombre/.test(seen[5]), reach.text)
+const again2 = await api('POST', `/clients/${F}/check`, {})
+ok('la comprobación liviana mantiene el resultado', JSON.stringify(Object.entries(again2.json.devices).sort()) === JSON.stringify(Object.entries(reach.json.devices).sort()), again2.text)
+await docker('exec', `${P}-srv-c`, 'ip', 'addr', 'del', '192.168.1.10/32', 'dev', 'lo')
+const off = await api('POST', `/clients/${F}/check`, {})
+await docker('exec', `${P}-srv-c`, 'ip', 'addr', 'add', '192.168.1.10/32', 'dev', 'lo')
+const back = await api('POST', `/clients/${F}/check`, {})
+const first = wider.json.devices[0].id
+ok('nota cuando un equipo se apaga y cuando vuelve', off.json.devices[first].ok === false && back.json.devices[first].ok === true, off.text + back.text)
 const sites = (await edit(F, c => { c.devices.push({ protocol: 'web', name: 'Panel', host: '192.168.1.10' }, { protocol: 'web', name: 'Otro', host: 'panel.lab', port: 8080, https: false }) }, { master: PASSWORD })).json.devices.filter(d => d.protocol === 'web')
 const [site, other] = [await args((await native(F, sites[0])).token), await args((await native(F, sites[1])).token)]
 ok('un equipo web se abre en el navegador, por su VPN', site.tipo === 'navegador' && site.url === 'https://192.168.1.10/' && other.url === 'http://panel.lab:8080/' && /EMPRESA F/.test(await socks(Number(site.puerto), '192.168.1.10', 80, 'GET / HTTP/1.0\r\n\r\n')), JSON.stringify([site, other]))
@@ -302,7 +328,7 @@ ok('borrar un cliente limpia Docker', !(await docker('ps', '-aq', '--filter', `l
 compose('up', '-d', '--no-build', '--force-recreate', '--wait')
 ok('tras reiniciar el Hub pide la contraseña', (await api('GET', '/clients')).status === 401 && (await api('POST', '/login', { password: 'incorrecta' })).status === 401)
 await api('POST', '/login', { password: PASSWORD })
-ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).json?.length === 2 && (await api('GET', '/status')).json?.[B]?.state === 'connected')
+ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).json?.length === 2 && (await api('GET', '/notes')).json?.[0]?.text === 'get system status' && (await api('GET', '/status')).json?.[B]?.state === 'connected')
 for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
 ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
 const again = await open(B, b.json.devices[0])

@@ -106,7 +106,7 @@ export function KeyDialog({ client, device, ensureVpn, onClose, onDone }: {
   )
 }
 
-export function DeviceMenu({ device, disabled, onPort, onKey }: { device: PublicDevice; disabled: boolean; onPort: () => unknown; onKey: () => void }) {
+export function DeviceMenu({ device, disabled, onEdit, onCopy, onPort, onKey }: { device: PublicDevice; disabled: boolean; onEdit: () => void; onCopy: () => void; onPort: () => unknown; onKey: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -120,6 +120,8 @@ export function DeviceMenu({ device, disabled, onPort, onKey }: { device: Public
     <div className="menu">
       <Action busy={busy} disabled={disabled} aria-expanded={open} aria-label={`Más opciones de ${device.name}`} onClick={e => { e.stopPropagation(); setOpen(!open) }}>{busy ? '' : '⋯'}</Action>
       {open && <div className="pop">
+        <button onClick={onEdit}>Editar</button>
+        <button onClick={onCopy}>Duplicar</button>
         <button onClick={async () => { setBusy(true); try { await onPort() } finally { setBusy(false) } }}>Usar en otro programa</button>
         {device.protocol === 'ssh' && <button onClick={onKey}>{device.keyInfo ? 'Ver o renovar clave SSH' : 'Crear clave SSH'}</button>}
       </div>}

@@ -64,7 +64,7 @@ async function outdated(image: string): Promise<string[]> {
 async function latestNode(tag: string) {
   const get = async (url: string, headers = {}) => {
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
-    if (!r.ok) throw new Error('No se pudo consultar Docker Hub.')
+    if (!r.ok) throw new Error(r.status === 429 ? 'Docker Hub limitó las consultas por un rato. Probá más tarde.' : 'No se pudo consultar Docker Hub.')
     return await r.json() as any
   }
   const { token } = await get('https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull')
@@ -78,11 +78,15 @@ async function latestNode(tag: string) {
 
 const packages = (l: string[]) => (l.length > 4 ? `${l.slice(0, 3).join(', ')} y ${l.length - 3} paquetes más` : l.join(', '))
 
-async function checkParts(): Promise<Part[]> {
+/** Lo que falle no impide informar el resto. */
+async function checkParts(): Promise<{ parts: Part[]; error: string }> {
   const parts: Part[] = []
+  let error = ''
+  const failed = (e: Error) => { console.error('Actualizaciones:', e.message); error = e.message; return undefined }
+  const plugins = (await drivers.installed(docker)).filter(p => p.current)
   const hub = async () => {
     const image = (await docker.getContainer(hostname()).inspect()).Image
-    const [pkgs, node] = await Promise.all([outdated(image), process.env.NODE_BASE ? latestNode(process.env.NODE_BASE) : undefined])
+    const [pkgs, node] = await Promise.all([outdated(image), process.env.NODE_BASE ? latestNode(process.env.NODE_BASE).catch(failed) : undefined])
     const detail = [node && node !== process.versions.node && `Node ${process.versions.node} → ${node}`, packages(pkgs)].filter(Boolean).join(', ')
     if (detail) parts.push({ id: 'hub', label: 'Admin Hub', detail })
   }
@@ -96,8 +100,8 @@ async function checkParts(): Promise<Part[]> {
     const pkgs = await outdated(p.tag)
     if (pkgs.length) parts.push({ id: p.id, label: p.label, detail: packages(pkgs) })
   }
-  await Promise.all([hub(), guacd(), ...(await drivers.installed(docker)).filter(p => p.current).map(plugin)])
-  return parts.sort((a, b) => a.label.localeCompare(b.label, 'es'))
+  await Promise.all([hub(), guacd(), ...plugins.map(plugin)].map(p => p.catch(failed)))
+  return { parts: parts.sort((a, b) => a.label.localeCompare(b.label, 'es')), error }
 }
 
 async function check(parts: boolean, repo: boolean) {
@@ -105,7 +109,7 @@ async function check(parts: boolean, repo: boolean) {
   state.checking = true
   state.error = ''
   const jobs: Promise<unknown>[] = []
-  if (parts) { partsAt = Date.now(); jobs.push(checkParts().then(p => { state.parts = p })) }
+  if (parts) { partsAt = Date.now(); jobs.push(checkParts().then(r => { state.parts = r.parts; state.error = r.error })) }
   if (repo) { repoAt = Date.now(); jobs.push(assistant.askText('version', '', '', 90).then(t => { state.repo = readRepo(t) })) }
   for (const r of await Promise.allSettled(jobs)) if (r.status === 'rejected') {
     console.error('Actualizaciones:', r.reason?.message)

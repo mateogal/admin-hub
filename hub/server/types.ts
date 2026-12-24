@@ -53,6 +53,9 @@ export interface Device {
   keyInfo?: { type: KeyType; publicKey: string; installed: boolean }
 }
 
+/** Nota del bloc general, sin relación con un cliente. */
+export interface Note { id: string; title: string; text: string; updated: number }
+
 export interface Client {
   id: string
   name: string

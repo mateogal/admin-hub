@@ -7,6 +7,7 @@ export interface PublicClient {
   vpn: { driver: string; config: Record<string, string>; saved: string[] }
   devices: PublicDevice[]
 }
+export interface Note { id: string; title: string; text: string; updated: number }
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified: number }
 export type Statuses = Record<string, VpnStatus>
 export type Drivers = Driver[]

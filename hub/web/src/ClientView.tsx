@@ -3,6 +3,7 @@ import { FolderPicker, shown, startFolder, withHelper } from './Folders.tsx'
 import { api, ApiError, type Driver, type Entry, type PublicClient, type PublicDevice, type VpnStatus } from './api.ts'
 import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
+import { TYPES } from './DeviceForm.tsx'
 import { Action, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
 
@@ -12,11 +13,11 @@ const VIEWABLE = /\.(pdf|png|jpe?g|gif|webp|bmp|txt|md|log|csv|json|xml|ya?ml|in
 interface Props {
   client: PublicClient; folders: string[]; driver?: Driver; status: VpnStatus; onFolder: (path: string) => Promise<void>
   onEnter: () => unknown; onConnect: () => unknown; onDisconnect: () => Promise<void>
-  onDevice: (d: PublicDevice) => unknown; onNative: (d: PublicDevice) => unknown; onBrowser: () => unknown; onProxy: () => unknown; onPort: (d: PublicDevice) => unknown; onKey: (d: PublicDevice) => void
+  onDevice: (d: PublicDevice) => unknown; onNative: (d: PublicDevice) => unknown; onBrowser: () => unknown; onProxy: () => unknown; onPort: (d: PublicDevice) => unknown; onForm: (what: { device?: PublicDevice; like?: PublicDevice }) => void; onKey: (d: PublicDevice) => void
   onOriginal: (path: string, folder?: boolean) => unknown; onPreview: (path: string) => void; onEdit: () => void; onError: (e: unknown) => void
 }
 
-export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onBrowser, onProxy, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
+export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onBrowser, onProxy, onForm, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
   const [log, setLog] = useState<string | null>(null)
   const auto = c.devices.filter(d => d.autoOpen)
   const live = status.state === 'connected' || status.state === 'connecting'
@@ -27,14 +28,16 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
   const turn = useRef(0)
   const check = async (force: boolean) => {
     const mine = ++turn.current
-    setChecking(true)
+    setChecking(force)
     const r = await api<Reach>('POST', `/clients/${c.id}/check`, { force }).catch(e => { if (force) onError(e); return null })
-    if (mine === turn.current) { setReach(r); setChecking(false) }
+    if (mine === turn.current) { if (r) setReach(r); setChecking(false) }
   }
   // Al conectar, comprueba qué equipos responden: "Conectada" no alcanza para saber si se puede entrar.
   useEffect(() => {
-    if (status.state === 'connected' && targets) void check(false)
-    return () => { turn.current++; setReach(null); setChecking(false) }
+    if (status.state !== 'connected' || !targets) return
+    void check(false)
+    const t = setInterval(() => { if (!document.hidden) void check(false) }, 30_000)
+    return () => { clearInterval(t); turn.current++; setReach(null); setChecking(false) }
   }, [status.state, targets])
   const leave = async () => { setLeaving(true); try { await onDisconnect() } finally { setLeaving(false) } }
   const [joining, setJoining] = useState<'' | 'enter' | 'vpn'>('')
@@ -64,29 +67,39 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
 
       <div className="columns">
         <section>
-          <div className="head"><h2>Equipos</h2>{status.state === 'connected' && c.devices.length > 0 &&
-            <Action className="link" busy={checking} disabled={blocked} onClick={() => check(true)}>{checking ? 'Comprobando…' : 'Comprobar'}</Action>}</div>
+          <div className="head"><h2>Equipos</h2><span className="tools">
+            {status.state === 'connected' && c.devices.length > 0 && <Action className="link" busy={checking} disabled={blocked} onClick={() => check(true)}>{checking ? 'Comprobando…' : 'Comprobar'}</Action>}
+            {c.devices.length > 0 && <button onClick={() => onForm({})}>Agregar equipo</button>}</span></div>
           {reach?.hint && <p className="hint error" role="alert">{reach.hint}</p>}
-          {c.devices.length ? <ul className="devices">{c.devices.map(d => { const r = reach?.devices[d.id]; return (
-            <li key={d.id}><Action className="open" title={d.protocol === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
-              <span className="proto">{d.protocol.toUpperCase()}</span>
-              <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{r && !r.ok && <small className="error">{r.message}</small>}</span>
-              <em>{[d.keyInfo?.installed && 'Clave SSH', d.autoOpen && 'Al entrar', r?.ok && 'Responde'].filter(Boolean).join(' · ')}</em>
-            </Action>
-              {d.protocol !== 'web' && <Action className="native" title={`Abrir con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}>En el PC</Action>}
-              <DeviceMenu device={d} disabled={blocked} onPort={() => onPort(d)} onKey={() => onKey(d)} />
-            </li>) })}</ul>
-            : <p className="muted">{status.state === 'connected' ? 'La VPN está lista. Falta cargar a qué equipos querés entrar.' : 'Sin equipos.'} <button className="link" onClick={onEdit}>Agregar equipos</button></p>}
+          {!c.devices.length && <div className="none"><p>{status.state === 'connected' ? 'La VPN está lista. Falta cargar a qué equipos querés entrar.' : 'Este cliente todavía no tiene equipos.'}</p>
+            <button className="primary" onClick={() => onForm({})}>Agregar equipo</button></div>}
+          {TYPES.map(([type, label]) => { const group = c.devices.filter(d => d.protocol === type); return group.length > 0 && <div className="group" key={type}>
+            <h3>{label} <small>{group.length}</small></h3>
+            <ul className="devices">{group.map(d => { const r = reach?.devices[d.id]; return (
+              <li key={d.id}><Action className="open" title={type === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
+                <Light state={status.state !== 'connected' ? 'off' : !r ? 'wait' : r.ok ? 'up' : 'down'} />
+                <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{r && !r.ok && <small className="error">{r.message}</small>}</span>
+                <em>{[d.keyInfo?.installed && 'Clave SSH', d.autoOpen && 'Al entrar'].filter(Boolean).join(' · ')}</em>
+              </Action>
+                {type !== 'web' && <Action className="native" title={`Abrir con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}>En el PC</Action>}
+                <DeviceMenu device={d} disabled={blocked} onEdit={() => onForm({ device: d })} onCopy={() => onForm({ like: d })} onPort={() => onPort(d)} onKey={() => onKey(d)} />
+              </li>) })}</ul>
+          </div> })}
           {status.state === 'connected' && c.vpn.driver !== 'directo' && <p className="muted hint">Para entrar a un router u otra página del cliente, tocá <b>Navegador</b> y escribí su IP. Los demás programas de tu PC no llegan directo a esas IP: usá <b>⋯ → Usar en otro programa</b> o el <Action className="link" onClick={onProxy}>proxy de este cliente</Action>.</p>}
         </section>
-        <section>
+        <section className="docs">
           <Docs client={c} onOriginal={onOriginal} onPreview={onPreview} folders={folders} onFolder={onFolder} />
+        </section>
+        <section className="notes-side">
           <Notes client={c} onError={onError} />
         </section>
       </div>
     </article>
   )
 }
+
+const LIGHTS = { up: 'Disponible', down: 'No disponible', wait: 'Comprobando', off: 'Sin comprobar: la VPN está desconectada' }
+const Light = ({ state }: { state: keyof typeof LIGHTS }) => <i className={`light ${state}`} role="img" aria-label={LIGHTS[state]} title={LIGHTS[state]} />
 
 function Docs({ client: c, folders, onOriginal, onPreview, onFolder }: Pick<Props, 'client' | 'folders' | 'onOriginal' | 'onPreview' | 'onFolder'>) {
   const [path, setPath] = useState('')

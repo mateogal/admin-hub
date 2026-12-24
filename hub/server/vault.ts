@@ -2,12 +2,13 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 import { copyFile, open, readFile, rename } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { HttpError, type Client } from './types.ts'
+import { HttpError, type Client, type Note } from './types.ts'
 
 const FILE = `${process.env.DATA_DIR ?? '/data'}/vault.json`
 const KDF = { N: 1 << 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }
 
-interface Data { clients: Client[] }
+/** `notes` no existe en los datos de versiones anteriores. */
+interface Data { clients: Client[]; notes?: Note[] }
 
 let key: Buffer | null = null
 let salt: Buffer
@@ -56,6 +57,8 @@ export async function unlock(password: string): Promise<boolean> {
 }
 
 export const clients = () => data.clients
+/** Para modificarlas, dentro de `change`. */
+export const notes = () => (data.notes ??= [])
 
 export function client(id: string): Client {
   const c = data.clients.find(c => c.id === id)

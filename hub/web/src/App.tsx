@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { ClientForm } from './ClientForm.tsx'
+import { DeviceForm } from './DeviceForm.tsx'
 import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
+import { Notes } from './Notes.tsx'
 import { Session } from './Session.tsx'
 import { Action, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
@@ -48,6 +50,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   const [lost, setLost] = useState(false)
   const [noHelper, setNoHelper] = useState(false)
   const [port, setPort] = useState<{ client: PublicClient; device: PublicDevice; port: number } | null>(null)
+  const [form, setForm] = useState<{ client: string; device?: PublicDevice; like?: PublicDevice } | null>(null)
   const [proxy, setProxy] = useState<{ client: PublicClient; port: number } | null>(null)
   const [key, setKey] = useState<{ client: string; device: string } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -177,6 +180,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
     <div className="hub">
       <nav className="tabs" aria-label="Pestañas">
         <button className={active === 'home' ? 'tab on' : 'tab'} onClick={() => setActive('home')}>Clientes</button>
+        <button className={active === 'notes' ? 'tab on' : 'tab'} onClick={() => setActive('notes')}>Notas</button>
         {tabs.map(t => {
           const owner = clients.find(c => c.id === t.client), name = owner?.name
           return (
@@ -224,7 +228,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
           {current
             ? <ClientView key={current.id} client={current} driver={drivers.find(d => d.id === current.vpn.driver)} status={statuses[current.id] ?? { state: 'disconnected' }}
                 onEnter={() => openDevices(current, current.devices.filter(d => d.autoOpen))} onConnect={() => connect(current)} onDisconnect={() => disconnect(current)}
-                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onProxy={() => showProxy(current)} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
+                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onProxy={() => showProxy(current)} onForm={w => setForm({ client: current.id, ...w })} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
                 folders={folders} onFolder={async p => { try { await api('PUT', `/clients/${current.id}/docs`, { path: p }); await load() } catch (e) { fail(e) } }}
                 onOriginal={(p, folder) => openOriginal(current, p, folder)} onPreview={p => openPreview(current, p)} onEdit={() => setEditing(current)} onError={fail} />
             : <div className="empty">
@@ -234,6 +238,8 @@ function Hub({ onLogout }: { onLogout: () => void }) {
               </div>}
         </main>
       </div>
+
+      <Notes hidden={active !== 'notes'} onError={fail} />
 
       {tabs.map(t => {
         const c = clients.find(c => c.id === t.client)
@@ -246,6 +252,8 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
       {asking && <Ask {...asking} onClose={ok => { asking.done(ok); setAsking(null) }} onError={fail} refresh={refresh} />}
       {noHelper && <HelperDialog onClose={() => setNoHelper(false)} />}
+      {form && clients.some(c => c.id === form.client) && <DeviceForm client={clients.find(c => c.id === form.client)!} device={form.device} like={form.like} onClose={() => setForm(null)} onSaved={load}
+        onDeleted={async id => { tabs.filter(t => t.kind === 'session' && t.device === id).forEach(t => close(t.key)); await load() }} />}
       {proxy && <ProxyDialog {...proxy} onClose={() => setProxy(null)} />}
       {port && <PortDialog {...port} onClose={() => setPort(null)} />}
       {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}

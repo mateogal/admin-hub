@@ -34,7 +34,8 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
   const vpnChanged = !!old && (old.vpn.driver !== driver.id || [...Object.keys(before), ...Object.keys(config)].some(k => (before[k] ?? '') !== (config[k] ?? '')))
   if (vpnChanged && keptVpn) sensitive = true
 
-  const devices = (Array.isArray(body.devices) ? body.devices : []).slice(0, 500).map((d: any): Device => {
+  // Sin `devices`, el cliente conserva sus equipos: se editan aparte.
+  const devices = (Array.isArray(body.devices) ? body.devices : (old?.devices ?? []).map(bare)).slice(0, 500).map((d: any): Device => {
     const prev = old?.devices.find(o => o.id === d.id)
     const protocol = d.protocol as Protocol
     if (!Object.hasOwn(PORTS, protocol)) throw new HttpError(400, 'Protocolo de equipo desconocido')
@@ -66,6 +67,19 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
     notes: old?.notes ?? '', docsPath: folder(str(body.docsPath)),
   }
   return { client, sensitive }
+}
+
+/** Un equipo guardado, como llegaría del formulario: sin secretos, para que `parse` conserve los suyos. */
+const bare = ({ password, privateKey, hostKey, keyInfo, ...d }: Device) => d
+
+/** Cambia, agrega (sin `id`) o borra (sin `device`) un equipo, con las mismas reglas que el resto del cliente. */
+export function parseDevice(drivers: Driver[], all: Client[], old: Client, id: string | undefined, device: unknown) {
+  if (id && !old.devices.some(d => d.id === id)) throw new HttpError(404, 'Ese equipo no existe')
+  const input = device && typeof device === 'object' ? { ...device, id } : null
+  if (!id && !input) throw new HttpError(400, 'Faltan los datos del equipo')
+  const devices: unknown[] = old.devices.flatMap(d => (d.id !== id ? [bare(d)] : input ? [input] : []))
+  if (!id) devices.push(input)
+  return parse({ name: old.name, docsPath: old.docsPath, vpn: old.vpn, devices }, drivers, all, old)
 }
 
 /** Versión para el navegador: nunca incluye contraseñas ni claves. */
