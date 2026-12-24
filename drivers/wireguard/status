@@ -1,0 +1,3 @@
+#!/bin/bash
+now=$(date +%s)
+wg show wg0 latest-handshakes | awk -v n="$now" '$2>0 && n-$2<200 {ok=1} END{exit !ok}'

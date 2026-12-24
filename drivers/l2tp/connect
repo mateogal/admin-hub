@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail
+. /hub/lib.sh
+umask 077
+server=$(resolve "$(cfg host)")
+pin_server "$server"
+quote() { sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+
+cat > /etc/ipsec.conf <<C
+conn l2tp
+  keyexchange=ikev1
+  authby=secret
+  type=transport
+  left=%defaultroute
+  leftprotoport=17/1701
+  right=$server
+  rightid=%any
+  rightprotoport=17/1701
+  ike=aes256-sha256-modp2048,aes256-sha1-modp2048,aes128-sha1-modp2048,aes256-sha1-modp1024,aes128-sha1-modp1024,3des-sha1-modp1024!
+  esp=aes256-sha256,aes256-sha1,aes128-sha1,3des-sha1!
+  keyingtries=3
+  auto=add
+C
+echo ": PSK 0s$(cfg psk | base64 -w0)" > /etc/ipsec.secrets
+
+cat > $RT/ppp.opt <<C
+ipcp-accept-local
+ipcp-accept-remote
+refuse-eap
+noauth
+noccp
+noipdefault
+nodefaultroute
+usepeerdns
+mtu 1280
+mru 1280
+logfile $RT/ppp.log
+lcp-echo-interval 15
+lcp-echo-failure 4
+name "$(cfg username | quote)"
+password "$(cfg password | quote)"
+C
+cat > $RT/xl2tpd.conf <<C
+[lac hub]
+lns = $server
+pppoptfile = $RT/ppp.opt
+length bit = yes
+redial = no
+C
+
+ipsec start --nofork &
+for _ in $(seq 20); do ipsec status >/dev/null 2>&1 && break; sleep 0.5; done
+ipsec up l2tp || die "Falló IPsec: revisá el servidor y la clave compartida"
+
+mkdir -p /var/run/xl2tpd
+xl2tpd -D -c $RT/xl2tpd.conf -C /var/run/xl2tpd/l2tp-control &
+sleep 1
+echo "c hub" > /var/run/xl2tpd/l2tp-control
+trap 'echo "d hub" > /var/run/xl2tpd/l2tp-control; ipsec stop; exit 0' TERM INT
+
+up() { ip -4 addr show ppp0 2>/dev/null | grep -q "inet "; }
+for _ in $(seq 40); do up && break; sleep 0.5; done
+up || { cat $RT/ppp.log 2>/dev/null; die "IPsec conectó, pero L2TP no: revisá el usuario y la contraseña"; }
+
+add_routes ppp0 "$(cfg routes)"
+dns=$(cfg dns)
+[ -n "$dns" ] || dns=$({ cat /etc/ppp/resolv.conf /run/pppd/resolv.conf 2>/dev/null || true; } | awk '/nameserver/{print $2}' | tr '\n' ' ')
+set_dns "$dns"
+touch $RT/up
+echo "VPN L2TP conectada"
+while up; do sleep 3 & wait $! || true; done
+die "Se cortó la conexión L2TP"

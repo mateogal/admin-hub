@@ -1,0 +1,12 @@
+{
+  "name": "WireGuard",
+  "description": "Pegá el archivo .conf",
+  "order": 30,
+  "devices": ["/dev/net/tun"],
+  "sysctls": { "net.ipv4.conf.all.src_valid_mark": "1" },
+  "fields": [
+    { "key": "config", "label": "Configuración (.conf)", "type": "textarea", "secret": true, "required": true,
+      "placeholder": "[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\n…",
+      "help": "El contenido completo del archivo que te dio el cliente." }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "L2TP / IPsec",
+  "description": "La VPN clásica de Windows, MikroTik, etc.",
+  "order": 20,
+  "devices": ["/dev/ppp"],
+  "modules": ["ppp_async"],
+  "fields": [
+    { "key": "host", "label": "Servidor", "type": "text", "required": true, "placeholder": "vpn.cliente.com" },
+    { "key": "psk", "label": "Clave compartida (PSK)", "type": "password", "secret": true, "required": true },
+    { "key": "username", "label": "Usuario", "type": "text", "required": true },
+    { "key": "password", "label": "Contraseña", "type": "password", "secret": true, "required": true },
+    { "key": "routes", "label": "Redes del cliente", "type": "text", "placeholder": "192.168.1.0/24, 10.0.0.0/16",
+      "help": "Vacío = todo el tráfico de este cliente va por su VPN." },
+    { "key": "dns", "label": "DNS del cliente", "type": "text", "advanced": true, "placeholder": "192.168.1.1 empresa.local" }
+  ]
+}

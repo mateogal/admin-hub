@@ -1,0 +1,65 @@
+export type Protocol = 'rdp' | 'vnc' | 'ssh' | 'telnet'
+
+export interface Field {
+  key: string
+  label: string
+  type: 'text' | 'password' | 'number' | 'textarea' | 'checkbox'
+  required?: boolean
+  secret?: boolean
+  /** Se pide en cada conexión y nunca se guarda (códigos OTP). */
+  ask?: boolean
+  /** Solo se pide si este otro campo está marcado. */
+  askIf?: string
+  advanced?: boolean
+  placeholder?: string
+  help?: string
+  default?: string
+}
+
+export interface Driver {
+  id: string
+  name: string
+  description: string
+  order: number
+  fields: Field[]
+  devices: string[]
+  /** Módulos del kernel que deben estar cargados. */
+  modules: string[]
+  sysctls: Record<string, string>
+}
+
+export interface Device {
+  id: string
+  name: string
+  protocol: Protocol
+  host: string
+  port: number
+  username: string
+  password: string
+  domain: string
+  privateKey: string
+  keyboard: string
+  ignoreCert: boolean
+  autoOpen: boolean
+  /** SSH con aplicaciones gráficas (X11). Ausente en datos viejos = activado. */
+  x11?: boolean
+}
+
+export interface Client {
+  id: string
+  name: string
+  notes: string
+  docsPath: string
+  /** Índice de su red aislada /29. */
+  net: number
+  vpn: { driver: string; config: Record<string, string> }
+  devices: Device[]
+}
+
+export type VpnState = 'disconnected' | 'connecting' | 'connected' | 'error'
+export interface VpnStatus { state: VpnState; message?: string }
+
+export class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}

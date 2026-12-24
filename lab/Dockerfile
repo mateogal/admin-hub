@@ -1,0 +1,9 @@
+# Servidor simulado de un cliente: VPN + escritorio en 192.168.1.10. Solo para pruebas locales.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      wireguard-tools strongswan-starter strongswan-charon libstrongswan-standard-plugins xl2tpd ppp \
+      xrdp xorgxrdp tigervnc-standalone-server tigervnc-tools openbox xterm x11-xserver-utils openssh-server \
+      iproute2 iptables procps dbus-x11 xauth x11-apps && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash tecnico && echo 'tecnico:lab-tecnico' | chpasswd && mkdir -p /run/sshd
+COPY start.sh /start.sh
+CMD ["bash", "/start.sh"]

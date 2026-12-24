@@ -1,0 +1,66 @@
+import { randomBytes } from 'node:crypto'
+import { MAX_NETS } from './gateway.ts'
+import { HttpError, type Client, type Device, type Driver, type Protocol } from './types.ts'
+
+const PORTS: Record<Protocol, number> = { rdp: 3389, vnc: 5900, ssh: 22, telnet: 23 }
+const newId = () => randomBytes(5).toString('hex')
+const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n').slice(0, max) : '')
+
+/** Convierte lo que llega del formulario en un cliente válido. Un secreto vacío conserva el anterior. */
+export function parse(body: any, drivers: Driver[], all: Client[], old?: Client): Client {
+  const name = str(body?.name, 80).trim()
+  if (!name) throw new HttpError(400, 'Poné un nombre para el cliente')
+  if (all.some(c => c.id !== old?.id && c.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, 'Ya hay un cliente con ese nombre')
+
+  const driver = drivers.find(d => d.id === body?.vpn?.driver)
+  if (!driver) throw new HttpError(400, 'Elegí un tipo de VPN')
+  const config: Record<string, string> = {}
+  for (const f of driver.fields) {
+    if (f.ask) continue
+    let v = str(body.vpn.config?.[f.key], 20000)
+    if (f.secret && !v && old?.vpn.driver === driver.id) v = old.vpn.config[f.key] ?? ''
+    if (f.required && !v.trim()) throw new HttpError(400, `VPN: falta ${f.label.toLowerCase()}`)
+    if (v) config[f.key] = v
+  }
+
+  const devices = (Array.isArray(body.devices) ? body.devices : []).slice(0, 500).map((d: any): Device => {
+    const prev = old?.devices.find(o => o.id === d.id)
+    const protocol = d.protocol as Protocol
+    if (!Object.hasOwn(PORTS, protocol)) throw new HttpError(400, 'Protocolo de equipo desconocido')
+    const host = str(d.host, 255).trim()
+    if (!host) throw new HttpError(400, 'Hay un equipo sin dirección')
+    const port = Number(d.port) || PORTS[protocol]
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new HttpError(400, `Puerto inválido en ${host}`)
+    return {
+      id: prev?.id ?? newId(), protocol, host, port, name: str(d.name, 80).trim() || host,
+      username: str(d.username), password: str(d.password) || prev?.password || '', domain: str(d.domain),
+      privateKey: str(d.privateKey, 20000) || prev?.privateKey || '',
+      keyboard: typeof d.keyboard === 'string' && /^[a-z-]{2,30}$/.test(d.keyboard) ? d.keyboard : 'es-latam-qwerty',
+      ignoreCert: d.ignoreCert !== false, autoOpen: d.autoOpen === true, x11: d.x11 !== false,
+    }
+  })
+
+  let net = old?.net ?? 0
+  if (!old) { const used = new Set(all.map(c => c.net)); while (used.has(net)) net++ }
+  if (net >= MAX_NETS) throw new HttpError(400, 'Se alcanzó el máximo de clientes')
+  return {
+    id: old?.id ?? newId(), name, net, devices, vpn: { driver: driver.id, config },
+    notes: old?.notes ?? '', docsPath: str(body.docsPath).replace(/\\/g, '/').trim(),
+  }
+}
+
+/** Versión para el navegador: nunca incluye contraseñas ni claves. */
+export function publicView(c: Client, drivers: Driver[]) {
+  const fields = drivers.find(d => d.id === c.vpn.driver)?.fields ?? []
+  const secret = new Set(fields.filter(f => f.secret).map(f => f.key))
+  const known = new Set(fields.map(f => f.key))
+  return {
+    id: c.id, hue: Math.round(c.net * 137.5 + 170) % 360, name: c.name, notes: c.notes, docsPath: c.docsPath,
+    vpn: {
+      driver: c.vpn.driver,
+      config: Object.fromEntries(Object.entries(c.vpn.config).filter(([k]) => known.has(k) && !secret.has(k))),
+      saved: Object.keys(c.vpn.config).filter(k => secret.has(k)),
+    },
+    devices: c.devices.map(({ password, privateKey, ...d }) => ({ ...d, x11: d.x11 !== false, hasPassword: !!password, hasKey: !!privateKey })),
+  }
+}

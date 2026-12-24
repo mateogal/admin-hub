@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+. /hub/lib.sh
+conf=$RT/wg0.conf
+umask 077
+# El DNS se aplica aparte y se descartan los comandos (PostUp, etc.) del archivo recibido.
+cfg config | grep -viE '^\s*(DNS|PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*=' > "$conf"
+grep -qi '^\s*PersistentKeepalive' "$conf" || sed -i 's/^\s*\[Peer\].*/&\nPersistentKeepalive = 25/I' "$conf"
+wg-quick up "$conf"
+set_dns "$(cfg config | sed -nE 's/^\s*DNS\s*=\s*//Ip' | tr '\n' ' ')"
+trap 'wg-quick down "$conf"; exit 0' TERM INT
+while ip link show wg0 >/dev/null 2>&1; do sleep 5 & wait $! || true; done
+die "La interfaz WireGuard se cerró"

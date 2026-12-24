@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+. /hub/lib.sh
+umask 077
+resolve "$(cfg host)" >/dev/null
+conf=$RT/fortinet.conf
+{
+  echo "host = $(cfg host)"
+  echo "port = $(cfg port 443)"
+  echo "username = $(cfg username)"
+  echo "password = $(cfg password)"
+  [ -z "$(cfg realm)" ] || echo "realm = $(cfg realm)"
+  [ -z "$(cfg otp)" ] || echo "otp = $(cfg otp)"
+  [ -z "$(cfg trusted_cert)" ] || echo "trusted-cert = $(cfg trusted_cert | tr -d ': ')"
+  echo "set-routes = 1"
+  echo "set-dns = 1"
+  echo "pppd-use-peerdns = 0"
+} > "$conf"
+exec openfortivpn -c "$conf" </dev/null

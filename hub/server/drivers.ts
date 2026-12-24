@@ -1,0 +1,82 @@
+// Un plugin de VPN es una carpeta en /drivers con driver.json, Dockerfile, connect y status.
+import { createHash } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+import type Docker from 'dockerode'
+import tar from 'tar-stream'
+import type { Driver } from './types.ts'
+
+const DIR = process.env.DRIVERS_DIR ?? '/drivers'
+export const BASE = 'adminhub/driver-base:latest'
+
+export async function list(): Promise<Driver[]> {
+  const found: Driver[] = []
+  for (const d of await readdir(DIR, { withFileTypes: true })) {
+    if (!d.isDirectory() || !/^[a-z0-9][a-z0-9-]*$/.test(d.name)) continue
+    try {
+      const m = JSON.parse(await readFile(`${DIR}/${d.name}/driver.json`, 'utf8'))
+      found.push({ order: 50, fields: [], devices: [], modules: [], sysctls: {}, description: '', ...m, id: d.name })
+    } catch (e) { console.error(`Plugin '${d.name}' ignorado:`, (e as Error).message) }
+  }
+  return found.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+}
+
+async function context(dir: string) {
+  const pack = tar.pack()
+  const hash = createHash('sha256')
+  const files = (await readdir(dir, { withFileTypes: true })).filter(f => f.isFile()).map(f => f.name).sort()
+  for (const name of files) {
+    const body = await readFile(`${dir}/${name}`)
+    hash.update(name).update('\0').update(body)
+    pack.entry({ name, mode: 0o755 }, body)
+  }
+  pack.finalize()
+  return { pack, hash: hash.digest('hex') }
+}
+
+const has = (docker: Docker, image: string) => docker.getImage(image).inspect().then(i => i, () => null)
+
+async function build(docker: Docker, pack: tar.Pack, tag: string, labels: Record<string, string>) {
+  const stream = await docker.buildImage(pack as unknown as NodeJS.ReadableStream, { t: tag, labels, rm: true })
+  await follow(docker, stream)
+}
+
+function follow(docker: Docker, stream: NodeJS.ReadableStream) {
+  return new Promise<void>((ok, fail) => docker.modem.followProgress(stream, (e: Error | null, out: any[]) => {
+    const bad = out?.find(o => o.error)
+    if (e || bad) fail(new Error(`No se pudo preparar la imagen: ${e?.message ?? bad.error}`)); else ok()
+  }))
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/** Devuelve la imagen del plugin; la construye la primera vez o si cambió algún archivo. */
+export function image(docker: Docker, id: string): Promise<string> {
+  const run = queue.then(async () => {
+    const base = await context(`${DIR}/_base`)
+    const current = await has(docker, BASE)
+    if (current?.Config.Labels?.['adminhub.hash'] !== base.hash) await build(docker, base.pack, BASE, { 'adminhub.hash': base.hash })
+    const own = await context(`${DIR}/${id}`)
+    const hash = createHash('sha256').update(base.hash).update(own.hash).digest('hex').slice(0, 12)
+    const tag = `adminhub/driver-${id}:${hash}`
+    if (!(await has(docker, tag))) await build(docker, own.pack, tag, {})
+    return tag
+  })
+  queue = run.catch(() => {})
+  return run
+}
+
+/** Imagen de la consola SSH con pantalla gráfica. */
+export function x11Image(docker: Docker): Promise<string> {
+  const run = queue.then(async () => {
+    const { pack, hash } = await context(`${DIR}/_x11`)
+    const tag = `adminhub/x11:${hash.slice(0, 12)}`
+    if (!(await has(docker, tag))) await build(docker, pack, tag, {})
+    return tag
+  })
+  queue = run.catch(() => {})
+  return run
+}
+
+export async function pull(docker: Docker, ref: string) {
+  if (!(await has(docker, ref))) await follow(docker, await docker.pull(ref))
+}

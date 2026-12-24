@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import Guacamole from 'guacamole-common-js'
+import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
+
+const LABELS: Record<string, string> = { username: 'Usuario', password: 'Contraseña', domain: 'Dominio' }
+const ERRORS: Record<number, string> = {
+  0x0203: 'El equipo devolvió un error.', 0x0207: 'No se pudo llegar al equipo. Revisá la IP, el puerto y que esté encendido.',
+  0x0208: 'El equipo no está disponible.', 0x0202: 'El equipo no respondió a tiempo.', 0x0301: 'Usuario o contraseña incorrectos.',
+  0x0303: 'El equipo rechazó el acceso.', 0x0205: 'Otra sesión tomó el control de este equipo.', 0x020a: 'La sesión se cerró por inactividad.', 0x020b: 'El equipo cerró la sesión.',
+}
+interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => void }
+
+/** Espera a la VPN y después abre el escritorio o la terminal. */
+export function Session({ client, device, vpn, visible, onRetryVpn }: Props) {
+  const [started, setStarted] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
+  const retry = () => { if (vpn.state !== 'connected') { setStarted(false); onRetryVpn() } setAttempt(a => a + 1) }
+  return (
+    <div className="pane session" hidden={!visible}>
+      {started ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} />
+        : <div className="notice">
+            {vpn.state === 'connecting' || vpn.state === 'connected'
+              ? <><h2>Conectando la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre solo cuando esté lista.</p></>
+              : <><h2>La VPN de {client.name} no está conectada</h2><p>{vpn.message}</p><button className="primary" onClick={onRetryVpn}>Conectar VPN</button></>}
+          </div>}
+    </div>
+  )
+}
+
+function Screen({ client, device, visible, onRetry }: { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const guac = useRef<any>(null)
+  const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening')
+  const [error, setError] = useState('')
+  const [required, setRequired] = useState<string[] | null>(null)
+
+  useEffect(() => {
+    const el = box.current!
+    const tunnel = new Guacamole.WebSocketTunnel(`ws://${location.host}/api/tunnel`)
+    const g = guac.current = new Guacamole.Client(tunnel)
+    const display = g.getDisplay()
+    el.appendChild(display.getElement())
+
+    const fit = () => {
+      const w = display.getWidth(), h = display.getHeight()
+      if (w && h && el.clientWidth) display.scale(Math.min(1, el.clientWidth / w, el.clientHeight / h))
+    }
+    display.onresize = fit
+    const onError = (s: any) => { setError(ERRORS[s.code] ?? s.message ?? 'Se perdió la conexión.'); setState('closed') }
+    g.onerror = onError
+    tunnel.onerror = onError
+    g.onstatechange = (s: number) => { if (s === 3) setState('open'); if (s === 5) setState('closed') }
+    g.onrequired = (names: string[]) => setRequired(names)
+
+    // Portapapeles de texto en ambos sentidos.
+    g.onclipboard = (stream: any, type: string) => {
+      if (!type.startsWith('text/')) return
+      const reader = new Guacamole.StringReader(stream)
+      let text = ''
+      reader.ontext = (t: string) => { text += t }
+      reader.onend = () => { if (el.contains(document.activeElement)) navigator.clipboard?.writeText(text).catch(() => {}); last = text }
+    }
+    let last = ''
+    const pushClipboard = async () => {
+      const text = await navigator.clipboard?.readText().catch(() => '')
+      if (!text || text === last) return
+      last = text
+      const w = new Guacamole.StringWriter(g.createClipboardStream('text/plain'))
+      for (let i = 0; i < text.length; i += 4096) w.sendText(text.slice(i, i + 4096))
+      w.sendEnd()
+    }
+
+    const focusInput = () => input.focus({ preventScroll: true })
+    const mouse = new Guacamole.Mouse(display.getElement())
+    // La librería usa la posición del último movimiento; al volver a la pestaña puede estar vieja.
+    const syncMouse = (e: MouseEvent) => mouse.move(Guacamole.Position.fromClientPosition(display.getElement(), e.clientX, e.clientY), e)
+    el.addEventListener('mousedown', syncMouse, true)
+    mouse.onEach(['mousedown', 'mousemove', 'mouseup'], (e: any) => { if (e.type === 'mousedown') focusInput(); g.sendMouseState(e.state, true) })
+    display.showCursor(true)
+    // El campo invisible recibe también tildes, ñ y composición (teclas muertas).
+    const sink = new Guacamole.InputSink()
+    const input: HTMLElement = sink.getElement()
+    el.appendChild(input)
+    el.addEventListener('focus', focusInput)
+    const keyboard = new Guacamole.Keyboard(input)
+    keyboard.onkeydown = (k: number) => { g.sendKeyEvent(1, k); return false }
+    keyboard.onkeyup = (k: number) => g.sendKeyEvent(0, k)
+    const onBlur = () => keyboard.reset()
+    input.addEventListener('focus', pushClipboard)
+    window.addEventListener('focus', pushClipboard)
+    input.addEventListener('blur', onBlur)
+
+    let timer = 0
+    const ro = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = window.setTimeout(() => { if (el.clientWidth) { g.sendSize(el.clientWidth, el.clientHeight); fit() } }, 200)
+    })
+    ro.observe(el)
+
+    g.connect(new URLSearchParams({
+      client: client.id, device: device.id, w: String(el.clientWidth || innerWidth), h: String(el.clientHeight || innerHeight - 40),
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }).toString())
+
+    return () => {
+      ro.disconnect(); clearTimeout(timer)
+      window.removeEventListener('focus', pushClipboard)
+      el.removeEventListener('focus', focusInput)
+      el.removeEventListener('mousedown', syncMouse, true)
+      g.onerror = tunnel.onerror = g.onstatechange = null
+      g.disconnect(); el.replaceChildren()
+    }
+  }, [])
+  useEffect(() => { if (visible && state === 'open' && !required) box.current?.focus() }, [visible, state, required])
+
+  function answer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    for (const name of required!) {
+      const w = new Guacamole.StringWriter(guac.current.createArgumentValueStream('text/plain', name))
+      w.sendText(String(data.get(name) ?? '')); w.sendEnd()
+    }
+    setRequired(null)
+  }
+  return (
+    <>
+      <div ref={box} className="screen" tabIndex={0} aria-label={`Pantalla de ${device.name}`} />
+      {required && <form className="notice" onSubmit={answer}><h2>{device.name}</h2>
+        {required.map((n, i) => <label key={n}>{LABELS[n] ?? n}<input name={n} autoFocus={!i} type={n === 'password' ? 'password' : 'text'} autoComplete="off" /></label>)}
+        <button className="primary">Continuar</button></form>}
+      {!required && state !== 'open' && <div className="notice">
+        {state === 'opening' ? <><h2>Abriendo {device.name}</h2><p className="muted">{device.host}:{device.port}</p></>
+          : <><h2>{device.name} se desconectó</h2><p>{error}</p><button className="primary" onClick={onRetry}>Volver a abrir</button></>}
+      </div>}
+    </>
+  )
+}

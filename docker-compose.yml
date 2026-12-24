@@ -1,0 +1,17 @@
+name: admin-hub
+services:
+  hub:
+    build: ./hub
+    image: adminhub/hub
+    restart: unless-stopped
+    ports:
+      # Solo accesible desde este equipo. No lo expongas a la red: el Hub controla Docker.
+      - "127.0.0.1:${HUB_PORT:-8420}:8420"
+    environment:
+      HUB_PREFIX: ${HUB_PREFIX:-adminhub}
+      HUB_SUBNET_BASE: ${HUB_SUBNET_BASE:-198.18.0.0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_DIR:-./data}:/data
+      - ${DOCS_DIR:-./documentos}:/docs:ro
+      - ./drivers:/drivers:ro

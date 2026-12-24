@@ -1,0 +1,43 @@
+# Admin Hub
+
+Web local que conecta las VPN de cada cliente, abre RDP/VNC/SSH en el navegador y reúne la documentación. Leé `docs/arquitectura.md` antes de cambiar el servidor y `docs/estado.md` para saber qué está probado y qué falta.
+
+## Requisitos del proyecto
+
+- Web y multiplataforma (Windows y Linux con Docker). Nada que dependa del sistema anfitrión.
+- Rápido de usar: entrar a un cliente en 3 clics o menos.
+- Varias VPN a la vez sin conflictos. Un tipo nuevo de VPN se agrega solo con una carpeta en `drivers/`.
+- Textos de la interfaz, comentarios y documentación en español rioplatense (vos).
+
+## Comandos
+
+```bash
+docker compose up -d --build     # iniciar o actualizar el Hub (http://localhost:8420)
+cd hub && npm ci                 # dependencias locales, para verificar tipos
+cd hub && npm run check          # tipos
+node lab/run.mjs                 # prueba integral; deja el laboratorio en :8421
+node lab/run.mjs clean           # borra el laboratorio
+```
+
+Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si toca la interfaz, probala también en el navegador con el laboratorio.
+
+## Convenciones
+
+- El servidor corre TypeScript directamente en Node 24, sin compilar: solo sintaxis borrable (sin `enum` ni propiedades en el constructor) e importaciones con `.ts`.
+- Los errores para el usuario usan `HttpError` con un mensaje claro en español.
+- Pocas dependencias. No agregues una para algo que se resuelve en pocas líneas.
+- Archivos con fin de línea LF: los scripts corren en Linux.
+
+## Reglas de seguridad
+
+- No leas, muestres ni subas `data/`, `documentos/` ni `.env`: son datos reales de clientes. Para probar, usá el laboratorio.
+- Ningún secreto va al navegador (`clients.publicView`), a variables de entorno ni a los registros.
+- El Hub escucha solo en `127.0.0.1`. No cambies eso ni las verificaciones de `Host` y `Origin`.
+- Los datos guardados deben seguir abriéndose: los campos nuevos son opcionales y tienen un valor por defecto.
+
+## Detalles que cuestan tiempo
+
+- PPP (Fortinet y L2TP) necesita `ppp_async`, que Linux no autocarga desde contenedores: va en `modules` de `driver.json`.
+- El Hub se identifica por el nombre de host de su contenedor. No definas `hostname` ni `container_name` sin revisar `gateway.ts`.
+- El laboratorio usa el prefijo `adminhublab` y la red 198.19.0.0/16 para no mezclarse con el Hub real.
+- En pruebas automáticas de navegador, mové el mouse antes de hacer clic en una sesión remota.

@@ -1,0 +1,18 @@
+{
+  "name": "Fortinet SSL",
+  "description": "FortiGate / FortiClient (VPN SSL)",
+  "order": 10,
+  "devices": ["/dev/ppp", "/dev/net/tun"],
+  "modules": ["ppp_async"],
+  "fields": [
+    { "key": "host", "label": "Servidor", "type": "text", "required": true, "placeholder": "vpn.cliente.com" },
+    { "key": "port", "label": "Puerto", "type": "number", "default": "443" },
+    { "key": "username", "label": "Usuario", "type": "text", "required": true },
+    { "key": "password", "label": "Contraseña", "type": "password", "secret": true, "required": true },
+    { "key": "use_otp", "label": "Pide código de doble factor", "type": "checkbox" },
+    { "key": "otp", "label": "Código de doble factor", "type": "text", "ask": true, "askIf": "use_otp" },
+    { "key": "realm", "label": "Realm", "type": "text", "advanced": true },
+    { "key": "trusted_cert", "label": "Huella del certificado", "type": "text", "advanced": true,
+      "help": "Solo si el certificado no es de confianza. La huella aparece en el registro de la conexión: verificala con el cliente antes de copiarla." }
+  ]
+}

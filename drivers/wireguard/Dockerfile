@@ -1,0 +1,5 @@
+FROM adminhub/driver-base
+RUN apt-get update && apt-get install -y --no-install-recommends wireguard-tools && rm -rf /var/lib/apt/lists/*
+COPY connect status /driver/
+RUN chmod 755 /driver/*
+HEALTHCHECK --interval=5s --start-period=40s --start-interval=1s --retries=3 CMD /driver/status

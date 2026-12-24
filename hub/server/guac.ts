@@ -1,0 +1,108 @@
+// Puente entre el navegador (WebSocket) y guacd (TCP), que habla RDP, VNC, SSH y Telnet.
+import { connect } from 'node:net'
+import { StringDecoder } from 'node:string_decoder'
+import type { WebSocket } from 'ws'
+import type { Device } from './types.ts'
+
+export const encode = (...parts: string[]) => parts.map(p => `${[...p].length}.${p}`).join(',') + ';'
+
+/** Separa instrucciones completas: "4.size,1.0,4.1024;" (largos en caracteres Unicode). */
+class Parser {
+  private buf = ''
+  private pos = 0
+  private parts: string[] = []
+  /** Devuelve [texto, elementos] por cada instrucción completa. */
+  push(chunk: string): [string, string[]][] {
+    this.buf += chunk
+    const out: [string, string[]][] = []
+    for (;;) {
+      const dot = this.buf.indexOf('.', this.pos)
+      if (dot < 0) break
+      const len = Number(this.buf.slice(this.pos, dot))
+      if (!Number.isInteger(len) || len < 0) throw new Error('Protocolo guacd inválido')
+      let end = dot + 1 + len
+      if (end >= this.buf.length) break
+      // Los caracteres fuera del BMP ocupan dos unidades en JavaScript.
+      if (/[\ud800-\udbff]/.test(this.buf.slice(dot + 1, end))) {
+        end = dot + 1
+        for (let i = 0; i < len && end < this.buf.length; i++) end += this.buf.codePointAt(end)! > 0xffff ? 2 : 1
+        if (end >= this.buf.length) break
+      }
+      this.parts.push(this.buf.slice(dot + 1, end))
+      const sep = this.buf[end]
+      this.pos = end + 1
+      if (sep === ';') {
+        out.push([this.buf.slice(0, this.pos), this.parts])
+        this.buf = this.buf.slice(this.pos); this.pos = 0; this.parts = []
+      } else if (sep !== ',') throw new Error('Protocolo guacd inválido')
+    }
+    return out
+  }
+}
+
+function settings(d: Device, timezone: string): Record<string, string> {
+  const common = { hostname: d.host, port: String(d.port), username: d.username, password: d.password }
+  switch (d.protocol) {
+    case 'rdp': return {
+      ...common, domain: d.domain, security: 'any', 'ignore-cert': String(d.ignoreCert), 'resize-method': 'display-update',
+      'server-layout': d.keyboard, 'client-name': 'AdminHub', timezone, 'enable-font-smoothing': 'true', 'enable-theming': 'true',
+    }
+    case 'ssh': return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30' }
+    case 'telnet': return { ...common, 'font-size': '13', 'color-scheme': 'gray-black' }
+    default: return common
+  }
+}
+
+export function screenSize(q: URLSearchParams) {
+  const num = (k: string, def: number, max: number) => Math.round(Math.min(max, Math.max(64, Number(q.get(k)) || def)))
+  return { w: num('w', 1280, 7680), h: num('h', 720, 4320) }
+}
+
+export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams) {
+  const { w, h } = screenSize(q)
+  const timezone = /^[\w/+-]{1,64}$/.test(q.get('tz') ?? '') ? q.get('tz')! : 'UTC'
+  const sock = connect({ host, port: 4822 })
+  const decoder = new StringDecoder('utf8')
+  const parser = new Parser()
+  let ready = false
+
+  const fail = (msg: string) => {
+    if (ws.readyState === ws.OPEN) ws.send(encode('', 'x') + encode('error', msg, '519'))
+    ws.close(); sock.destroy()
+  }
+  sock.setNoDelay(true)
+  sock.setTimeout(15000, () => { if (!ready) fail('El motor de sesiones no respondió') })
+  sock.on('connect', () => sock.write(encode('select', device.protocol)))
+  sock.on('data', chunk => {
+    try {
+      let out = ''
+      for (const [raw, [op, ...args]] of parser.push(decoder.write(chunk))) {
+        if (ready) { out += raw; continue }
+        if (op === 'args') {
+          const v = settings(device, timezone)
+          sock.write(
+            encode('size', String(w), String(h), '96') +
+            encode('audio', 'audio/L16') + encode('video') + encode('image', 'image/png', 'image/jpeg', 'image/webp') +
+            encode('timezone', timezone) +
+            encode('connect', ...args.map((a, i) => (i === 0 && a.startsWith('VERSION_') ? 'VERSION_1_5_0' : v[a] ?? ''))))
+        } else if (op === 'ready') {
+          ready = true; sock.setTimeout(0); out += encode('', args[0])
+        } else if (op === 'error') return fail(args[0])
+      }
+      if (out && ws.readyState === ws.OPEN) {
+        if (ws.bufferedAmount > 4 << 20) sock.pause()
+        ws.send(out, () => { if (sock.isPaused() && ws.bufferedAmount < 1 << 20) sock.resume() })
+      }
+    } catch (e) { fail((e as Error).message) }
+  })
+  sock.on('error', () => fail('No se pudo abrir la sesión. ¿Sigue conectada la VPN?'))
+  sock.on('close', () => ws.close())
+
+  ws.on('message', m => {
+    const text = m.toString()
+    if (text.startsWith('0.,')) { ws.send(text); return } // ping del navegador
+    if (ready) sock.write(text)
+  })
+  ws.on('close', () => sock.destroy())
+  ws.on('error', () => sock.destroy())
+}

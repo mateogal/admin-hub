@@ -1,0 +1,2 @@
+#!/bin/bash
+ip -4 addr show ppp0 2>/dev/null | grep -q "inet "

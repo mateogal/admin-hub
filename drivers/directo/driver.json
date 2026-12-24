@@ -1,0 +1,6 @@
+{
+  "name": "Sin VPN",
+  "description": "Acceso directo, sin túnel",
+  "order": 99,
+  "fields": []
+}
