@@ -39,7 +39,13 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
-**Comprobar equipos** (`gateway.reach`): un `docker exec` en el contenedor VPN intenta abrir cada puerto y mira por qué interfaz sale. Se reutiliza 10 minutos, porque algunos servidores VNC bloquean las conexiones repetidas.
+**Comprobar equipos** (`gateway.reach`): la ficha abierta lo pide cada 30 segundos y un `docker exec` prueba desde el contenedor VPN. La primera vez abre el puerto y mira por qué interfaz sale; después alcanza con un ping, porque conectarse seguido llena los registros y algunos servidores bloquean a quien no inicia sesión. El puerto se vuelve a probar cada 10 minutos, cada 2 si el equipo no contesta ping, siempre que esté en rojo, y con **Comprobar**.
+
+**Notas** (`/notes`): bloc general, en el mismo archivo cifrado que los clientes. Cada guardado indica la versión de la que parte; si otra pestaña guardó antes, responde 409 y la web pregunta cuál queda.
+
+**Instalar** (`instalar.cmd`, `instalar.sh`): funcionan sueltos y se pueden repetir. Si ya hay un Hub en el equipo, siguen con esa copia, porque dos usarían los mismos contenedores. Escriben en `.env` solo si los puertos de siempre están ocupados.
+
+**Editar equipos** (`/devices`): cada equipo se guarda aparte con `clients.parseDevice`, que pasa por las mismas reglas que el cliente completo.
 
 **Consola SSH gráfica** (`gateway.openX11`): un contenedor por sesión con Xvnc, openbox, xterm y `ssh -Y`, que escucha solo en el `127.0.0.1` de la red del cliente. Se borra al cerrar la pestaña.
 

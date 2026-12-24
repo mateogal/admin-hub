@@ -23,56 +23,47 @@ Probado en Windows 11 con Docker Desktop. En Linux usa los mismos contenedores, 
 
 ## Instalación
 
+El instalador revisa el equipo, instala Git y Docker si faltan, descarga el proyecto, lo pone en marcha, instala el asistente y deja un acceso directo. Antes de instalar programas pregunta. Si pide reiniciar o algo se corta, ejecutalo otra vez: sigue donde quedó y no borra datos.
+
+El proyecto es privado: cada persona necesita que su cuenta de GitHub tenga acceso (*Settings → Collaborators*). Alcanza con pasarle el archivo de su sistema; el resto lo baja solo.
+
 ### Windows 10 / 11
 
-1. Instalá Docker Desktop y Git (en PowerShell):
+Doble clic en **`instalar.cmd`**. Si Windows muestra "protegió su PC", es porque el archivo no está firmado: *Más información → Ejecutar de todas formas*.
 
-   ```powershell
-   winget install Docker.DockerDesktop
-   winget install Git.Git
-   ```
-
-2. Reiniciá si lo pide, abrí **Docker Desktop** y esperá a que indique que está en marcha. Debe usar el motor **WSL 2** (es el predeterminado).
-3. Abrí una PowerShell nueva y descargá el proyecto:
-
-   ```powershell
-   git clone https://github.com/mateogal/admin-hub.git
-   cd admin-hub
-   docker compose up -d --build
-   ```
-
-4. Abrí <http://localhost:8420>.
-
-Para que arranque con Windows, activá *Start Docker Desktop when you sign in* en los ajustes de Docker Desktop.
+Queda en `%USERPROFILE%\AdminHub`, salvo que lo ejecutes desde una copia del proyecto. Para que arranque con Windows, activá *Start Docker Desktop when you sign in* en los ajustes de Docker Desktop.
 
 ### Linux
 
-1. Instalá Git y Docker Engine con Compose siguiendo la [guía oficial de tu distribución](https://docs.docker.com/engine/install/).
-2. Permití usar Docker sin `sudo` y volvé a iniciar sesión. Tené en cuenta que el grupo `docker` equivale a tener permisos de administrador:
+```bash
+bash instalar.sh
+```
 
-   ```bash
-   sudo usermod -aG docker "$USER"
-   ```
-
-3. Descargá e iniciá el proyecto:
-
-   ```bash
-   git clone https://github.com/mateogal/admin-hub.git
-   cd admin-hub
-   docker compose up -d --build
-   ```
-
-4. Abrí <http://localhost:8420>.
+Queda en `~/admin-hub`, salvo que lo ejecutes desde una copia del proyecto. Agrega tu usuario al grupo `docker`, que equivale a tener permisos de administrador; te lo pregunta antes.
 
 El Hub carga solo los módulos del kernel que necesitan las VPN. Si una VPN avisa que falta `ppp_async`, instalá los módulos adicionales del kernel de tu distribución (en Ubuntu, `linux-modules-extra-$(uname -r)`).
 
-### Linux dentro de WSL
+En WSL con Docker Desktop, activá antes tu distribución en *Settings → Resources → WSL integration*. La web se abre igual desde Windows.
 
-Con Docker Desktop, activá tu distribución en *Settings → Resources → WSL integration* y seguí el paso 3 de Linux desde su terminal. La web se abre igual desde Windows.
+### A mano
+
+Con Git y Docker instalados:
+
+```bash
+git clone https://github.com/mateogal/admin-hub.git
+cd admin-hub
+docker compose up -d --build
+```
+
+Abrí <http://localhost:8420> e instalá el asistente como se explica abajo.
+
+### Cada PC es independiente
+
+Clientes, equipos, claves y notas se guardan cifrados en la carpeta `data` de ese PC. Git la ignora, así que no viaja al repositorio ni a otras instalaciones, y cada persona crea su propia contraseña maestra. Las actualizaciones traen código, nunca datos. Lo único compartido puede ser una carpeta de documentos, si dos personas eligen la misma ubicación de red.
 
 ### Asistente para programas y documentos
 
-Un navegador no puede abrir programas del PC. Para ver tus carpetas, abrir los documentos originales y usar **En el PC**, instalá el asistente una sola vez, desde la carpeta del proyecto y sin permisos de administrador.
+Un navegador no puede abrir programas del PC. El instalador ya incluye el asistente, que sirve para ver tus carpetas, abrir los documentos originales y usar **En el PC**. Si instalaste a mano, ejecutalo una sola vez, desde la carpeta del proyecto y sin permisos de administrador.
 
 Windows:
 
@@ -115,7 +106,7 @@ Creá la contraseña maestra (10 caracteres o más). Cifra todos los datos y **n
 Tocá **Nuevo cliente** y completá:
 
 1. **VPN**: elegí el tipo y sus datos. *Sin VPN* sirve para equipos accesibles directamente.
-2. **Equipos**: tipo, nombre, IP y credenciales. Si dejás la contraseña vacía, se pregunta al abrir. **Duplicar** copia un equipo sin sus claves guardadas.
+2. **Equipos**: con el cliente guardado, tocá **Agregar equipo** y completá tipo, nombre, IP y credenciales. Si dejás la contraseña vacía, se pregunta al abrir. En `⋯` de cada equipo están **Editar** y **Duplicar**, que copia sin las claves guardadas.
 3. **Abrir al entrar**: marcá los equipos que usás siempre.
 4. **Documentación**: **Elegir carpeta** explora tus discos, unidades de red y el escritorio. También podés pegar una ruta como `\\servidor\clientes\Empresa`. Queda guardada, y el próximo cliente empieza a buscar en el mismo lugar.
 
@@ -128,9 +119,11 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Buscar un cliente, equipo o IP | `Ctrl+K`, escribir y Enter |
 | Conectar y abrir lo habitual | **Entrar**, o doble clic en el cliente |
 | Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
+| Ver si un equipo está disponible | Luz verde que late: disponible. Roja: no, con el motivo debajo. Se actualiza cada 30 segundos |
 | Abrirlo con un programa del PC | **En el PC**, al lado del equipo |
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
+| Guardar comandos o datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |

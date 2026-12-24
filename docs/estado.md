@@ -16,7 +16,11 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
 - Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): repositorio, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
 - Navegador por la VPN: Edge real con la orden del asistente, HTTPS a la misma IP en dos clientes a la vez. En Linux se verificó solo la orden que arma para Chrome y Firefox.
-- Comprobación de equipos: responde, puerto cerrado, fuera de las redes de la VPN, sin respuesta y nombre inexistente.
+- Comprobación de equipos: responde, puerto cerrado, fuera de las redes de la VPN, sin respuesta y nombre inexistente. También cuando un equipo se apaga y vuelve.
+- Notas generales: se guardan solas, sobreviven al reinicio y dos pestañas no se pisan.
+- Instaladores con el archivo suelto: en Windows 11 con Git y Docker ya instalados, y en un Debian vacío dentro de un contenedor. Repetirlos conserva los datos. Falta probar en Windows la instalación de Git y Docker con winget, y en Linux un equipo con escritorio.
+- Si Docker Hub rechaza una consulta de actualizaciones, el Hub sigue en marcha y muestra el motivo.
+- Equipos editados aparte del cliente: agregar, editar, duplicar y eliminar, sin perder claves ni poder desviarlas.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar
