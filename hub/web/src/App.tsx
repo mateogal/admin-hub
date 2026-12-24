@@ -78,7 +78,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   const shown = useMemo(() => {
     const words = fold(query).split(/\s+/).filter(Boolean)
     return (clients ?? [])
-      .filter(c => { const hay = fold([c.name, ...c.devices.flatMap(d => [d.name, d.host])].join(' ')); return words.every(w => hay.includes(w)) })
+      .filter(c => { const hay = fold([c.name, ...c.devices.flatMap(d => [d.name, d.host, d.folder ?? ''])].join(' ')); return words.every(w => hay.includes(w)) })
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
   }, [clients, query])
   const current = clients?.find(c => c.id === selected) ?? null
@@ -228,7 +228,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
           {current
             ? <ClientView key={current.id} client={current} driver={drivers.find(d => d.id === current.vpn.driver)} status={statuses[current.id] ?? { state: 'disconnected' }}
                 onEnter={() => openDevices(current, current.devices.filter(d => d.autoOpen))} onConnect={() => connect(current)} onDisconnect={() => disconnect(current)}
-                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onProxy={() => showProxy(current)} onForm={w => setForm({ client: current.id, ...w })} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
+                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onChanged={load} onForm={w => setForm({ client: current.id, ...w })} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
                 folders={folders} onFolder={async p => { try { await api('PUT', `/clients/${current.id}/docs`, { path: p }); await load() } catch (e) { fail(e) } }}
                 onOriginal={(p, folder) => openOriginal(current, p, folder)} onPreview={p => openPreview(current, p)} onEdit={() => setEditing(current)} onError={fail} />
             : <div className="empty">
@@ -255,7 +255,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {form && clients.some(c => c.id === form.client) && <DeviceForm client={clients.find(c => c.id === form.client)!} device={form.device} like={form.like} onClose={() => setForm(null)} onSaved={load}
         onDeleted={async id => { tabs.filter(t => t.kind === 'session' && t.device === id).forEach(t => close(t.key)); await load() }} />}
       {proxy && <ProxyDialog {...proxy} onClose={() => setProxy(null)} />}
-      {port && <PortDialog {...port} onClose={() => setPort(null)} />}
+      {port && <PortDialog {...port} onProxy={async () => { await showProxy(port.client); setPort(null) }} onClose={() => setPort(null)} />}
       {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}
       {lost && <div className="lost" role="status"><Spinner />Sin conexión con el Hub. Reintentando…</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}

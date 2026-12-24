@@ -37,13 +37,14 @@ export function HelperDialog({ onClose, onRetry }: { onClose: () => void; onRetr
   )
 }
 
-export function PortDialog({ client, device, port, onClose }: { client: PublicClient; device: PublicDevice; port: number; onClose: () => void }) {
+export function PortDialog({ client, device, port, onProxy, onClose }: { client: PublicClient; device: PublicDevice; port: number; onProxy: () => unknown; onClose: () => void }) {
   return (
     <div className="veil"><div className="dialog small wide" role="dialog" aria-modal="true" aria-label="Puerto local">
       <h2>{client.name}: {device.name}</h2>
       <p>Usá esta dirección en cualquier programa, como MobaXterm, WinSCP o PuTTY:</p>
       <pre className="command">127.0.0.1:{port}</pre>
       <p className="muted">{device.username && <>Usuario: {device.username}. </>}La contraseña se escribe en ese programa. El puerto se cierra al desconectar la VPN o tras 10 minutos sin uso.</p>
+      {client.vpn.driver !== 'directo' && <p className="muted">¿El programa admite proxy? Con el <Action className="link" onClick={onProxy}>proxy de este cliente</Action> llega a todos sus equipos.</p>}
       <div className="actions"><button onClick={() => navigator.clipboard.writeText(`127.0.0.1:${port}`).catch(() => {})}>Copiar</button><button className="primary" autoFocus onClick={onClose}>Listo</button></div>
     </div></div>
   )

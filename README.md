@@ -121,6 +121,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
 | Ver si un equipo está disponible | Luz verde que late: disponible. Roja: no, con el motivo debajo. Se actualiza cada 30 segundos |
 | Ordenar la vista | Los equipos van en carpetas por tipo. Clic en una para plegarla; queda así la próxima vez |
+| Armar tus propias carpetas | **Nueva carpeta** y elegir los equipos, o arrastrar un equipo a otra carpeta. El lápiz cambia el nombre, los equipos o la deshace, sin borrar equipos |
 | Abrirlo con un programa del PC | El ícono de la flecha, al lado del equipo, o `⋯` → **Abrir con…** |
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
@@ -144,7 +145,7 @@ Con la VPN conectada, **Navegador** abre el navegador de tu PC en una ventana qu
 - Tu navegación habitual no cambia ni pasa por ninguna VPN.
 - Es normal que avise que el certificado no es de confianza: los routers suelen traer uno propio.
 
-Para otros programas que admitan proxy (PuTTY, WinSCP, Firefox), el enlace **proxy de este cliente** da una dirección SOCKS5. Solo pasan conexiones TCP: `ping` no funciona.
+Para otros programas que admitan proxy (PuTTY, WinSCP, Firefox), `⋯` → **Usar en otro programa** → **proxy de este cliente** da una dirección SOCKS5. Solo pasan conexiones TCP: `ping` no funciona.
 
 ### Inicio de sesión automático
 

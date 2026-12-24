@@ -145,6 +145,12 @@ const loose = plus.json?.devices?.at(-1)
 ok('agregar un equipo conserva los demás y sus claves', plus.status === 201 && plus.json.devices.length === 5 && plus.json.devices.every(d => d.hasPassword) && !/lab-tecnico/.test(plus.text), plus.text)
 const renamed = await api('PUT', one(A, loose), { device: { ...loose, name: 'Renombrado' } })
 ok('editar un equipo conserva su clave', renamed.json?.devices?.at(-1).name === 'Renombrado' && renamed.json.devices.at(-1).hasPassword, renamed.text)
+const place = async body => { const r = await api('PUT', `/clients/${A}/folder`, body); return [r.status, ...(await api('GET', '/clients')).json.find(c => c.id === A).devices.map(d => d.folder ?? '-')].join() }
+const ids = plus.json.devices.map(d => d.id)
+const steps = [await place({ name: ' Sucursal  Centro ', devices: ids.slice(0, 2) }), await place({ name: 'sucursal centro', devices: [ids[2]] }), await place({ from: 'Sucursal Centro', name: 'SUCURSAL', devices: ids.slice(1, 3) })]
+const inFolder = await api('PUT', one(A, { id: ids[1] }), { device: { ...plus.json.devices[1], folder: undefined } })
+steps.push(inFolder.json?.devices[1].folder, await place({ from: 'SUCURSAL', name: '', devices: [] }))
+ok('carpetas propias: crear, sumar, renombrar y deshacer', steps.join(' ') === '200,Sucursal Centro,Sucursal Centro,-,-,- 200,Sucursal Centro,Sucursal Centro,Sucursal Centro,-,- 200,-,SUCURSAL,SUCURSAL,-,- SUCURSAL 200,-,-,-,-,-', steps.join(' '))
 ok('desviar un equipo exige la contraseña maestra', (await api('PUT', one(A, loose), { device: { ...loose, host: '10.66.66.66' } })).status === 428 && (await api('PUT', one(A, loose), { device: { ...loose, host: '10.66.66.66' }, master: PASSWORD })).status === 200)
 const { devices: _, ...bareA } = plus.json
 ok('editar el cliente no toca sus equipos', (await api('PUT', `/clients/${A}`, bareA)).json?.devices?.length === 5)

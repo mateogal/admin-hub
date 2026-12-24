@@ -8,6 +8,7 @@ const ICONS = {
   chevron: 'm9 6 6 6-6 6',
   external: 'M14 4h6v6M20 4l-9 9M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  pencil: 'm5 19 .8-3.8L16.2 4.8a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.8 18.2z',
   plus: 'M12 5v14M5 12h14',
 }
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className={`icon i-${name}`} viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>

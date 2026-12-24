@@ -193,6 +193,10 @@ app.get('/api/clients/:id/docs', async (req, res) => {
   res.json(q ? await docs.search(c.docsPath, q) : await docs.list(c.docsPath, String(req.query.path ?? '')))
 })
 
+app.put('/api/clients/:id/folder', async (req, res) => {
+  await vault.change(() => clients.arrange(vault.client(req.params.id), req.body ?? {}))
+  res.json({ ok: true })
+})
 app.put('/api/clients/:id/docs', async (req, res) => {
   const docsPath = docs.folder(String(req.body?.path ?? ''))
   await vault.change(() => { vault.client(String(req.params.id)).docsPath = docsPath })

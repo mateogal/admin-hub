@@ -163,3 +163,6 @@ aside footer { flex-wrap: wrap; } .updates { flex: 1 0 100%; border-color: trans
 .tool { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--muted); } .tool:hover:not(:disabled), .tool[aria-expanded=true] { background: var(--line); color: var(--text); }
 .tool .spin { margin: 0; } .tool[aria-busy=true] .icon { display: none; } .pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .group-head .i-chevron { transition: none; } }
+.group-top { display: flex; align-items: center; padding-right: 6px; } .group-top .group-head { flex: 1; min-width: 0; overflow-wrap: anywhere; } .group.over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.devices li[aria-busy=true] { opacity: .5; } .head:has(.tools) { flex-wrap: wrap; } .tools { flex-wrap: wrap; gap: 8px 12px; }
+.folder-form { width: min(480px, 100%); } .folder-form fieldset { gap: 9px; } .undo { margin-right: auto; }

@@ -48,6 +48,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
     const kept = (!!prev?.password && !str(d.password) && d.forgetPassword !== true) || (!!prev?.privateKey && !str(d.privateKey))
     if (kept && (moved || looser || vpnChanged)) sensitive = true
     const newKey = str(d.privateKey, 20000)
+    const inside = d.folder === undefined ? prev?.folder : folderName(old?.devices ?? [], d.folder)
     return {
       id: prev?.id ?? newId(), protocol, host, port, name: str(d.name, 80).trim() || host,
       username: str(d.username), password: str(d.password) || (d.forgetPassword === true ? '' : prev?.password) || '', domain: str(d.domain),
@@ -55,6 +56,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
       hostKey: moved || vpnChanged || d.forgetHost === true ? undefined : prev?.hostKey,
       keyboard: typeof d.keyboard === 'string' && /^[a-z-]{2,30}$/.test(d.keyboard) ? d.keyboard : 'es-latam-qwerty',
       ignoreCert: d.ignoreCert !== false, autoOpen: d.autoOpen === true, x11: d.x11 !== false,
+      ...(inside && { folder: inside }),
       ...(protocol === 'web' && { https: d.https !== false }),
     }
   })
@@ -67,6 +69,23 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
     notes: old?.notes ?? '', docsPath: folder(str(body.docsPath)),
   }
   return { client, sensitive }
+}
+
+/** Si ya hay una carpeta que solo difiere en mayúsculas, usa esa en vez de crear otra. */
+function folderName(devices: Device[], given: unknown) {
+  const name = str(given, 60).trim().replace(/\s+/g, ' ')
+  return devices.find(d => d.folder?.toLowerCase() === name.toLowerCase())?.folder ?? name
+}
+
+/** Deja esos equipos en la carpeta `name` (vacío = ninguna) y saca de `from` a los que ya no figuran. */
+export function arrange(c: Client, given: { from?: unknown; name?: unknown; devices?: unknown }) {
+  const ids = new Set(Array.isArray(given.devices) ? given.devices : [])
+  const from = str(given.from, 60)
+  const name = folderName(c.devices.filter(d => !ids.has(d.id) && d.folder !== from), given.name)
+  for (const d of c.devices) {
+    if (ids.has(d.id)) d.folder = name || undefined
+    else if (from && d.folder === from) d.folder = undefined
+  }
 }
 
 /** Un equipo guardado, como llegaría del formulario: sin secretos, para que `parse` conserve los suyos. */

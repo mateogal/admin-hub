@@ -7,15 +7,15 @@ export const TYPES: [Protocol, string][] = [['rdp', 'Escritorio remoto (RDP)'], 
 const KEYBOARDS = [['es-latam-qwerty', 'Español (Latinoamérica)'], ['es-es-qwerty', 'Español (España)'], ['en-us-qwerty', 'Inglés (EE. UU.)'], ['pt-br-qwerty', 'Portugués (Brasil)'], ['failsafe', 'Otro (Unicode)']]
 
 interface Row {
-  name: string; protocol: Protocol; host: string; port: string; username: string; password: string; domain: string; privateKey: string
+  name: string; folder: string; protocol: Protocol; host: string; port: string; username: string; password: string; domain: string; privateKey: string
   keyboard: string; ignoreCert: boolean; autoOpen: boolean; x11: boolean; https: boolean; forgetPassword: boolean; forgetHost: boolean
 }
 const blank: Row = {
-  name: '', protocol: 'rdp', host: '', port: '3389', username: '', password: '', domain: '', privateKey: '', keyboard: 'es-latam-qwerty',
+  name: '', folder: '', protocol: 'rdp', host: '', port: '3389', username: '', password: '', domain: '', privateKey: '', keyboard: 'es-latam-qwerty',
   ignoreCert: true, autoOpen: false, x11: true, https: true, forgetPassword: false, forgetHost: false,
 }
 const from = (d: PublicDevice): Row => ({
-  ...blank, name: d.name, protocol: d.protocol, host: d.host, port: String(d.port), username: d.username, domain: d.domain,
+  ...blank, name: d.name, folder: d.folder ?? '', protocol: d.protocol, host: d.host, port: String(d.port), username: d.username, domain: d.domain,
   keyboard: d.keyboard, ignoreCert: d.ignoreCert, autoOpen: d.autoOpen, x11: d.x11 !== false, https: d.https !== false,
 })
 
@@ -77,6 +77,8 @@ export function DeviceForm({ client, device: d, like, onClose, onSaved, onDelete
             <label className="wide">Contraseña<input type="password" value={r.password} autoComplete="new-password" placeholder={r.forgetPassword ? 'Se borra al guardar' : d?.hasPassword ? 'Guardada' : 'Vacía = preguntar al abrir'} onChange={e => set({ password: e.target.value })} /></label>
             {r.protocol === 'rdp' && <label className="wide">Dominio<input value={r.domain} placeholder="Opcional" onChange={e => set({ domain: e.target.value })} /></label>}
           </div>}
+          <label>Carpeta<input value={r.folder} maxLength={60} list="carpetas" placeholder="Opcional. Sin carpeta, se agrupa por tipo" onChange={e => set({ folder: e.target.value })} />
+            <datalist id="carpetas">{[...new Set(client.devices.map(d => d.folder).filter(Boolean))].map(f => <option key={f} value={f} />)}</datalist></label>
           <div className="checks">
             <label className="check"><input type="checkbox" checked={r.autoOpen} onChange={e => set({ autoOpen: e.target.checked })} /><span>Abrir al entrar <small className="muted">Se abre con el botón Entrar del cliente.</small></span></label>
             {r.protocol === 'web' && <label className="check"><input type="checkbox" checked={r.https} onChange={e => {

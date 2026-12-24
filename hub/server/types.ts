@@ -43,6 +43,8 @@ export interface Device {
   keyboard: string
   ignoreCert: boolean
   autoOpen: boolean
+  /** Carpeta elegida por la persona. Ausente = se agrupa por tipo de conexión. */
+  folder?: string
   /** Página web: se abre con https. Ausente = sí. */
   https?: boolean
   /** SSH con aplicaciones gráficas (X11). Ausente en datos viejos = activado. */
