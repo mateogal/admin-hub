@@ -57,6 +57,10 @@ export function Docs({ client: c, folders, onOriginal, onPreview, onFolder, onCh
 
   const go = (to: string) => { setQ(''); setPath(to) }
   const start = () => { force.current = true; setOffline(false); setError(''); setItems(null); setTurn(n => n + 1) }
+  const favorites = [...c.favorites].sort((a, b) => Number(b.dir) - Number(a.dir) || base(a.path).localeCompare(base(b.path), 'es', { numeric: true }))
+  // Si quedó plegado se recuerda en este navegador, por cliente.
+  const [shut, setShut] = useState(() => { try { return localStorage.getItem(`favoritos:${c.id}`) === 'plegado' } catch { return false } })
+  const fold = () => { setShut(!shut); try { localStorage.setItem(`favoritos:${c.id}`, shut ? '' : 'plegado') } catch { /* bloqueado: solo no se recuerda */ } }
   const starred = new Set(c.favorites.map(f => f.path))
   const star = async (f: Favorite) => {
     try { await api('PUT', `/clients/${c.id}/favorites`, { path: f.path, dir: f.dir, on: !starred.has(f.path) }); await onChanged() } catch (e) { onError(e) }
@@ -70,11 +74,12 @@ export function Docs({ client: c, folders, onOriginal, onPreview, onFolder, onCh
     <>
       <div className="head"><h2>Documentación {loading && items && <Spinner />}</h2>
         {!offline && <input type="search" placeholder="Buscar archivo" aria-label="Buscar archivo" value={q} onChange={e => setQ(e.target.value)} />}</div>
-      {c.favorites.length > 0 && <div className="favorites" role="group" aria-label="Favoritos">
-        {c.favorites.map(f => <span className="favorite" key={f.path}>
-          <Action title={f.dir ? `Ir a ${f.path}` : `Abrir el original: ${f.path}`} onClick={() => { if (!f.dir) return onOriginal(f.path); go(f.path); if (offline) start() }}><FileMark name={f.path} dir={f.dir} /><span>{base(f.path)}</span></Action>
+      {favorites.length > 0 && <div className={shut ? 'group favbox' : 'group favbox open'}>
+        <button className="group-head" aria-expanded={!shut} onClick={fold}><Icon name="chevron" /><Icon name="star" /><b>Favoritos</b><small>{favorites.length}</small></button>
+        {!shut && <ul className="favorites">{favorites.map(f => <li key={f.path}>
+          <Action className="open" title={f.dir ? `Ir a ${f.path}` : `Abrir el original: ${f.path}`} onClick={() => { if (!f.dir) return onOriginal(f.path); go(f.path); if (offline) start() }}><FileMark name={f.path} dir={f.dir} /><span>{base(f.path)}</span></Action>
           <Action className="tool" title="Quitar de favoritos" aria-label={`Quitar de favoritos: ${base(f.path)}`} onClick={() => star(f)}><Icon name="close" /></Action>
-        </span>)}
+        </li>)}</ul>}
       </div>}
       {offline ? <div className="none"><p>Para ver los archivos hay que iniciar el asistente.</p><button className="primary" onClick={start}>Iniciarlo</button>
           <p className="muted">¿Primera vez en este equipo? <button className="link" onClick={() => setPicking(true)}>Ver cómo instalarlo</button></p></div>
