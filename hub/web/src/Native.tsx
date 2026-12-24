@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Action } from './ui.tsx'
 import { api, type PublicClient, type PublicDevice } from './api.ts'
 
 const NATIVE: Record<string, string> = { rdp: 'Escritorio remoto', vnc: 'Visor VNC', ssh: 'Terminal', telnet: 'Terminal' }
@@ -87,14 +88,15 @@ export function KeyDialog({ client, device, ensureVpn, onClose, onDone }: {
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className={created ? 'primary' : ''} disabled={!!busy} onClick={onClose}>{created ? 'Cerrar' : 'Cancelar'}</button>
-        {!created && <button className="primary" disabled={!!busy}>{busy || (install ? 'Crear e instalar' : 'Crear clave')}</button>}
+        {!created && <Action type="submit" className="primary" busy={!!busy}>{busy || (install ? 'Crear e instalar' : 'Crear clave')}</Action>}
       </div>
     </form></div>
   )
 }
 
-export function DeviceMenu({ device, onPort, onKey }: { device: PublicDevice; onPort: () => void; onKey: () => void }) {
+export function DeviceMenu({ device, disabled, onPort, onKey }: { device: PublicDevice; disabled: boolean; onPort: () => unknown; onKey: () => void }) {
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -104,9 +106,9 @@ export function DeviceMenu({ device, onPort, onKey }: { device: PublicDevice; on
   }, [open])
   return (
     <div className="menu">
-      <button aria-expanded={open} aria-label={`Más opciones de ${device.name}`} onClick={e => { e.stopPropagation(); setOpen(!open) }}>⋯</button>
+      <Action busy={busy} disabled={disabled} aria-expanded={open} aria-label={`Más opciones de ${device.name}`} onClick={e => { e.stopPropagation(); setOpen(!open) }}>{busy ? '' : '⋯'}</Action>
       {open && <div className="pop">
-        <button onClick={onPort}>Usar en otro programa</button>
+        <button onClick={async () => { setBusy(true); try { await onPort() } finally { setBusy(false) } }}>Usar en otro programa</button>
         {device.protocol === 'ssh' && <button onClick={onKey}>{device.keyInfo ? 'Ver o renovar clave SSH' : 'Crear clave SSH'}</button>}
       </div>}
     </div>

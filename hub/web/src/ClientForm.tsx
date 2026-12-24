@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { FolderPicker, shown, startFolder } from './Folders.tsx'
+import { Action } from './ui.tsx'
 import { api, ApiError, type Drivers, type Field, type Protocol, type PublicClient } from './api.ts'
 
 const PORTS: Record<Protocol, number> = { rdp: 3389, ssh: 22, vnc: 5900, telnet: 23 }
@@ -27,7 +28,7 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
   const [found, setFound] = useState('')
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'' | 'save' | 'delete'>('')
   const [master, setMaster] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
 
@@ -37,19 +38,19 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    setBusy(true); setError('')
+    setBusy('save'); setError('')
     const values = Object.fromEntries(fields.map(f => [f.key, config[f.key] ?? f.default ?? '']))
     const devices = rows.filter(r => r.host.trim() || r.name.trim()).map(({ key, hasPassword, hasKey, hasHostKey, ...r }) => ({ ...r, port: Number(r.port) }))
     try {
       onSaved(await api(client ? 'PUT' : 'POST', client ? `/clients/${client.id}` : '/clients', { name, vpn: { driver, config: values }, devices, docsPath, master: master || undefined }))
     } catch (e) {
       if (e instanceof ApiError && e.status === 428) setMaster('')
-      setError((e as Error).message); setBusy(false)
+      setError((e as Error).message); setBusy('')
     }
   }
   async function remove() {
-    setBusy(true)
-    try { await api('DELETE', `/clients/${client!.id}`); onDeleted(client!.id) } catch (e) { setError((e as Error).message); setBusy(false) }
+    setBusy('delete')
+    try { await api('DELETE', `/clients/${client!.id}`); onDeleted(client!.id) } catch (e) { setError((e as Error).message); setBusy('') }
   }
   const input = (f: Field) => <VpnField key={f.key} field={f} saved={saved.includes(f.key)} value={config[f.key] ?? f.default ?? ''} onChange={v => setConfig({ ...config, [f.key]: v })} />
   const advanced = fields.filter(f => f.advanced)
@@ -58,7 +59,7 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
     <div className="veil">
       <form className="dialog" role="dialog" aria-modal="true" aria-label={client ? 'Editar cliente' : 'Nuevo cliente'} onSubmit={submit} autoComplete="off"
         >
-        <div className="scroll">
+        <div className="scroll" inert={!!busy}>
           <h2>{client ? `Editar ${client.name}` : 'Nuevo cliente'}</h2>
           <label>Nombre<input autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
 
@@ -123,14 +124,14 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
             </div>
           </fieldset>
           {client && <p>{confirming
-            ? <>Se borran sus accesos y notas; los documentos no se tocan. <button type="button" className="danger" disabled={busy} onClick={remove}>Eliminar {client.name}</button> <button type="button" onClick={() => setConfirming(false)}>Conservar</button></>
+            ? <>Se borran sus accesos y notas; los documentos no se tocan. <Action className="danger" busy={busy === 'delete'} disabled={!!busy} onClick={remove}>{busy === 'delete' ? 'Eliminando…' : `Eliminar ${client.name}`}</Action> <button type="button" onClick={() => setConfirming(false)}>Conservar</button></>
             : <button type="button" className="link danger" onClick={() => setConfirming(true)}>Eliminar cliente</button>}</p>}
         </div>
         <div className="actions bar">
           {error && <p className="error" role="alert">{error}</p>}
           {master !== null && <input className="master" type="password" autoFocus required placeholder="Contraseña maestra" aria-label="Contraseña maestra" autoComplete="off" value={master} onChange={e => setMaster(e.target.value)} />}
-          <button type="button" onClick={onClose}>Cancelar</button>
-          <button className="primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cliente'}</button>
+          <button type="button" disabled={!!busy} onClick={onClose}>Cancelar</button>
+          <Action type="submit" className="primary" busy={busy === 'save'} disabled={!!busy}>{busy === 'save' ? 'Guardando…' : 'Guardar cliente'}</Action>
         </div>
       </form>
       {picking && <FolderPicker start={startFolder(docsPath, folders)} onClose={() => setPicking(false)} onPick={(p, s) => { setDocsPath(p); setFound(s); setPicking(false) }} />}

@@ -112,7 +112,7 @@ export async function connect(c: Client, answers: Record<string, string>) {
     if (typeof v === 'string' && v) values[f.key] = f.type === 'textarea' ? v : v.replace(/[\r\n]/g, '').trim()
   }
   const gen = nextGen(c.id)
-  local.set(c.id, { state: 'connecting', message: 'Preparando…' })
+  local.set(c.id, { state: 'connecting', message: 'Preparando… La primera vez puede tardar unos minutos.' })
   void locked(c.id, async () => {
     const stale = () => generation.get(c.id) !== gen
     try {
@@ -250,6 +250,63 @@ export async function installKey(c: Client, d: Device, key: { privateKey: string
 
 export async function requireConnected(c: Client) {
   if ((await statuses())[c.id]?.state !== 'connected') throw new HttpError(409, 'Primero conectá la VPN')
+}
+
+// Corre dentro del contenedor VPN. Los equipos llegan como argumentos: nunca se interpretan como comandos.
+const PROBE = `export LC_ALL=C
+probar() {
+  local ip dev out rc
+  ip=$(getent ahostsv4 "$2" | awk 'NR==1{print $1}')
+  [ -n "$ip" ] || { echo "$1 nombre - 0"; return; }
+  dev=$(ip -4 route get "$ip" 2>/dev/null | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -1)
+  out=$(timeout 4 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "$ip" "$3" 2>&1); rc=$?
+  if [ $rc = 0 ]; then out=ok
+  elif [[ $out == *refused* ]]; then out=cerrado
+  elif ping -c1 -W2 "$ip" >/dev/null 2>&1; then out=filtrado
+  else out=mudo; fi
+  echo "$1 $out \${dev:--} $(cat "/sys/class/net/$dev/statistics/rx_packets" 2>/dev/null || echo 0)"
+}
+while [ $# -ge 3 ]; do probar "$1" "$2" "$3" & shift 3; done; wait`
+
+export interface Reach { devices: Record<string, { ok: boolean; message: string }>; hint: string }
+const probes = new Map<string, { key: string; at: number; result: Promise<Reach> }>()
+
+/** Prueba, desde adentro de la VPN, si cada equipo responde en su puerto. */
+export async function reach(c: Client, force: boolean): Promise<Reach> {
+  await requireConnected(c)
+  const box = docker.getContainer(vpnName(c.id))
+  const key = [(await box.inspect()).Id, ...c.devices.map(d => `${d.id} ${d.host} ${d.port}`)].join()
+  const last = probes.get(c.id)
+  // Se reutiliza un rato: algunos servidores VNC bloquean a quien se conecta muchas veces sin iniciar sesión.
+  if (last?.key === key && !force && Date.now() - last.at < 10 * 60_000) return last.result
+  const result = probe(c, box)
+  probes.set(c.id, { key, at: Date.now(), result })
+  result.catch(() => { probes.delete(c.id) })
+  return result
+}
+
+async function probe(c: Client, box: Docker.Container): Promise<Reach> {
+  const out: Reach = { devices: {}, hint: '' }
+  if (!c.devices.length) return out
+  const run = await box.exec({ Cmd: ['bash', '-c', PROBE, 'probar', ...c.devices.flatMap((d, i) => [String(i), d.host, String(d.port)])], AttachStdout: true, AttachStderr: false })
+  const chunks: Buffer[] = []
+  for await (const b of await run.start({})) chunks.push(b as Buffer)
+  let silent = 0, received = 0
+  for (const line of demux(Buffer.concat(chunks)).trim().split('\n')) {
+    const [i, what, dev, rx] = line.split(' ')
+    const d = c.devices[Number(i)]
+    if (!d) continue
+    const outside = dev === 'eth0' && c.vpn.driver !== 'directo'
+    const message = what === 'ok' ? '' : what === 'nombre' ? `No se encontró el nombre “${d.host}”. Probá con la IP o revisá el DNS del cliente.`
+      : outside ? 'Esa IP no está en “Redes del cliente”, así que no pasa por la VPN.'
+      : what === 'cerrado' ? `El equipo responde, pero el puerto ${d.port} está cerrado.`
+      : what === 'filtrado' ? `El equipo responde al ping, pero no en el puerto ${d.port}. Puede ser su firewall.`
+      : 'No responde. Revisá la IP y que esté encendido.'
+    if (what === 'mudo' && !outside) { silent++; received += Number(rx) || 0 }
+    out.devices[d.id] = { ok: what === 'ok', message }
+  }
+  if (silent && silent === c.devices.length && !received) out.hint = 'El túnel está activo, pero no volvió ningún paquete. Suele faltar, en el firewall del cliente, la política que permite a tu usuario llegar a esa red.'
+  return out
 }
 
 /** Al arrancar no hay sesiones web abiertas: cualquier consola gráfica es un resto. */

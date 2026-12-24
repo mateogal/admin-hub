@@ -5,7 +5,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 ## Verificado con el laboratorio (Windows 11, Docker Desktop)
 
 - Dos VPN simultáneas, WireGuard y L2TP/IPsec, con la misma IP remota.
-- Fortinet IPsec contra un FortiGate simulado con strongSwan: IKEv2 con EAP, IKEv1 Aggressive con XAuth y código, distintos grupos DH, renovación de claves y errores.
+- Fortinet IPsec contra un FortiGate simulado con strongSwan: IKEv2 con EAP, IKEv1 Aggressive con XAuth y código, distintos grupos DH, renovación de claves, errores y tráfico detrás de un router con NAT (IPsec sobre UDP).
 - RDP, VNC, SSH clásico y SSH con aplicaciones gráficas.
 - Programas externos: TightVNC y SSH en Windows Terminal entran solos. Escritorio remoto llega al equipo; el inicio de sesión no se completó en la prueba.
 - Cerrar la ventana de la terminal termina la sesión SSH.
@@ -15,6 +15,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
 - Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
 - Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): repositorio, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
+- Comprobación de equipos: responde, puerto cerrado, fuera de las redes de la VPN, sin respuesta y nombre inexistente.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar

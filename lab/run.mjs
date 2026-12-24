@@ -260,6 +260,11 @@ const v2 = await dial()
 const [rf, rdpF, sshF] = [await banner(F), await open(F, f.json.devices[0]), await open(F, f.json.devices[1])]
 ok('Fortinet IPsec con IKEv2', /^connected/.test(v2) && /SSH-.*dev ipsec0/s.test(rf) && rdpF === 'ok' && sshF === 'ok', [v2, rf, rdpF, sshF].join(' | '))
 ok('usa el DNS del FortiGate y no deja credenciales', /10\.77\.0\.1/.test(await from(F, 'cat /etc/resolv.conf')) && !/cfg|secret/.test(await from(F, 'ls /run/hub')))
+const extra = (host, port) => ({ protocol: 'ssh', name: `${host} ${port}`, host, port })
+const wider = await edit(F, c => { c.devices.push(extra('192.168.1.10', 81), extra('10.9.9.9', 22), extra('192.168.1.77', 22), extra('no-existe.lab', 22)) }, { master: PASSWORD })
+const reach = await api('POST', `/clients/${F}/check`, {})
+const seen = (wider.json?.devices ?? []).map(d => { const r = reach.json?.devices?.[d.id]; return r?.ok || r?.message })
+ok('explica qué equipos responden y por qué no', seen.length === 6 && seen[0] === true && seen[1] === true && /puerto 81 está cerrado/.test(seen[2]) && /Redes del cliente/.test(seen[3]) && /^No responde/.test(seen[4]) && /nombre/.test(seen[5]), reach.text)
 const old = { ikev1: 'true', use_otp: 'true', username: 'soporte1', password: 'lab-tecnico', local_id: 'soporte' }
 await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
 const v1 = await dial(old, { otp: '654321' })

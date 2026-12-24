@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { api, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
+import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { ClientForm } from './ClientForm.tsx'
 import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog } from './Native.tsx'
 import { Session } from './Session.tsx'
+import { Action, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
@@ -15,8 +16,9 @@ export function App() {
   const [session, setSession] = useState<{ initialized: boolean; authed: boolean; boot: string; update: string } | null>(null)
   const boot = useRef('')
   const [down, setDown] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const check = useCallback(() => {
-    api('GET', '/session').then(s => {
+    return api('GET', '/session').then(s => {
       // El Hub se reinició: puede haber cambiado también la web.
       if (boot.current && s.boot !== boot.current) { location.reload(); return }
       boot.current = s.boot; setSession(s); setDown(false)
@@ -27,8 +29,8 @@ export function App() {
     window.addEventListener('hub:locked', check)
     return () => window.removeEventListener('hub:locked', check)
   }, [check])
-  if (down) return <main className="login"><form onSubmit={e => { e.preventDefault(); check() }}><h1>El Hub no responde</h1><p className="muted">Revisá que Docker esté encendido.</p><button className="primary">Reintentar</button></form></main>
-  if (!session) return null
+  if (down) return <main className="login"><form onSubmit={e => { e.preventDefault(); setRetrying(true); void check().finally(() => setRetrying(false)) }}><h1>El Hub no responde</h1><p className="muted">Revisá que Docker esté encendido.</p><Action type="submit" className="primary" busy={retrying}>{retrying ? 'Reintentando…' : 'Reintentar'}</Action></form></main>
+  if (!session) return <Loading>Abriendo Admin Hub…</Loading>
   return session.authed ? <Hub onLogout={check} /> : <Login initialized={session.initialized} notice={updateResult(session.update)} onDone={check} />
 }
 
@@ -43,13 +45,14 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   const [editing, setEditing] = useState<PublicClient | 'new' | null>(null)
   const [asking, setAsking] = useState<{ client: PublicClient; fields: Field[]; done: (ok: boolean) => void } | null>(null)
   const [toast, setToast] = useState('')
+  const [lost, setLost] = useState(false)
   const [noHelper, setNoHelper] = useState(false)
   const [port, setPort] = useState<{ client: PublicClient; device: PublicDevice; port: number } | null>(null)
   const [key, setKey] = useState<{ client: string; device: string } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), [])
-  const refresh = useCallback(() => api<Statuses>('GET', '/status').then(setStatuses, () => {}), [])
+  const refresh = useCallback(() => api<Statuses>('GET', '/status').then(s => { setStatuses(s); setLost(false) }, e => { if (e instanceof ApiError && e.status === 0) setLost(true) }), [])
   const load = useCallback(() => api<PublicClient[]>('GET', '/clients').then(setClients, fail), [fail])
 
   useEffect(() => { load(); api<Drivers>('GET', '/drivers').then(setDrivers, fail) }, [load, fail])
@@ -154,7 +157,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
     setEditing(null); setTabs(t => t.filter(x => x.client !== id)); setSelected(null); setActive('home'); await load(); await refresh()
   }
 
-  if (!clients) return null
+  if (!clients) return <Loading>Cargando tus clientes…</Loading>
   const folders = clients.map(c => c.docsPath).filter(Boolean)
   const keyClient = key && clients.find(c => c.id === key.client)
   const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
@@ -202,7 +205,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
           <footer>
             <Updates sessions={tabs.filter(t => t.kind === 'session').length} onError={fail} />
             <button className="primary" onClick={() => setEditing('new')}>Nuevo cliente</button>
-            <button className="ghost" onClick={async () => { await api('POST', '/logout', {}).catch(fail); onLogout() }}>Bloquear</button>
+            <Action className="ghost" onClick={async () => { await api('POST', '/logout', {}).catch(fail); onLogout() }}>Bloquear</Action>
           </footer>
         </aside>
         <main>
@@ -223,7 +226,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {tabs.map(t => {
         const c = clients.find(c => c.id === t.client)
         if (!c) return null
-        if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><iframe title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
+        if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
         return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} />
       })}
@@ -233,15 +236,23 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {noHelper && <HelperDialog onClose={() => setNoHelper(false)} />}
       {port && <PortDialog {...port} onClose={() => setPort(null)} />}
       {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}
+      {lost && <div className="lost" role="status"><Spinner />Sin conexión con el Hub. Reintentando…</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}
     </div>
   )
 }
 
+function Preview({ title, src }: { title: string; src: string }) {
+  const [ready, setReady] = useState(false)
+  return <><iframe title={title} src={src} onLoad={() => setReady(true)} />{!ready && <div className="notice"><Loading>Abriendo {title}…</Loading></div>}</>
+}
+
 function Ask({ client, fields, onClose, onError, refresh }: { client: PublicClient; fields: Field[]; onClose: (ok: boolean) => void; onError: (e: unknown) => void; refresh: () => Promise<void> }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault()
+    setBusy(true)
     try { await api('POST', `/clients/${client.id}/connect`, { answers }); await refresh(); onClose(true) } catch (e) { onError(e); onClose(false) }
   }
   return (
@@ -251,7 +262,7 @@ function Ask({ client, fields, onClose, onError, refresh }: { client: PublicClie
         {fields.map((f, i) => <label key={f.key}>{f.label}
           <input autoFocus={!i} required autoComplete="one-time-code" type={f.type === 'password' ? 'password' : 'text'} value={answers[f.key] ?? ''} onChange={e => setAnswers({ ...answers, [f.key]: e.target.value })} />
         </label>)}
-        <div className="actions"><button type="button" onClick={() => onClose(false)}>Cancelar</button><button className="primary">Conectar</button></div>
+        <div className="actions"><button type="button" disabled={busy} onClick={() => onClose(false)}>Cancelar</button><Action type="submit" className="primary" busy={busy}>Conectar</Action></div>
       </form>
     </div>
   )

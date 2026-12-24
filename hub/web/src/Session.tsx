@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Guacamole from 'guacamole-common-js'
+import { Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
 
 const LABELS: Record<string, string> = { username: 'Usuario', password: 'Contraseña', domain: 'Dominio' }
@@ -21,7 +22,7 @@ export function Session({ client, device, vpn, visible, onRetryVpn }: Props) {
       {started ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
-              ? <><h2>Conectando la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre solo cuando esté lista.</p></>
+              ? <><Spinner /><h2>Conectando la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre solo cuando esté lista.</p></>
               : <><h2>La VPN de {client.name} no está conectada</h2><p>{vpn.message}</p><button className="primary" onClick={onRetryVpn}>Conectar VPN</button></>}
           </div>}
     </div>
@@ -130,7 +131,7 @@ function Screen({ client, device, visible, onRetry }: { client: PublicClient; de
         {required.map((n, i) => <label key={n}>{LABELS[n] ?? n}<input name={n} autoFocus={!i} type={n === 'password' ? 'password' : 'text'} autoComplete="off" /></label>)}
         <button className="primary">Continuar</button></form>}
       {!required && state !== 'open' && <div className="notice">
-        {state === 'opening' ? <><h2>Abriendo {device.name}</h2><p className="muted">{device.host}:{device.port}</p></>
+        {state === 'opening' ? <><Spinner /><h2>Abriendo {device.name}</h2><p className="muted">{device.host}:{device.port}</p></>
           : <><h2>{device.name} se desconectó</h2><p>{error}</p><button className="primary" onClick={onRetry}>Volver a abrir</button></>}
       </div>}
     </>

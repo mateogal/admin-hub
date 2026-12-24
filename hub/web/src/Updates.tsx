@@ -3,6 +3,7 @@ import type { UpdateState } from '../../server/updates.ts'
 import { api } from './api.ts'
 import { startHelper, withHelper } from './Folders.tsx'
 import { HelperDialog } from './Native.tsx'
+import { Action, Spinner } from './ui.tsx'
 
 const PENDING = 'actualizacion'
 const day = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -54,13 +55,13 @@ export function Updates({ sessions, onError }: { sessions: number; onError: (e: 
   const failed = state?.job?.done && state.job.error
   return <>
     <button className={some || working ? 'updates new' : 'updates'} onClick={() => setOpen(true)}>
-      {working ? 'Actualizando…' : some ? 'Hay actualizaciones' : 'Actualizaciones'}
+      {(working || checking) && <Spinner />}{working ? 'Actualizando…' : some ? 'Hay actualizaciones' : 'Actualizaciones'}
     </button>
     {open && state && !noHelper && <div className="veil"><div className="dialog small wide" role="dialog" aria-modal="true" aria-label="Actualizaciones"
       onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
       <h2>Actualizaciones</h2>
       {working ? <>
-        <p role="status"><i className="dot connecting" /> {lost ? 'Reiniciando…' : state.job!.step}</p>
+        <p role="status"><Spinner /> {lost ? 'Reiniciando…' : state.job!.step}</p>
         <p className="muted">Puede tardar varios minutos. Podés cerrar esta ventana y seguir trabajando{state.job!.restart || restart ? '; al final el Hub se reinicia y te pide la contraseña maestra' : ''}.</p>
       </> : <>
         {failed && <p className="error" role="alert">{failed}</p>}
@@ -82,8 +83,8 @@ export function Updates({ sessions, onError }: { sessions: number; onError: (e: 
       </>}
       <div className="actions">
         <button onClick={() => setOpen(false)}>Cerrar</button>
-        {!working && <button disabled={checking} onClick={check}>{checking ? 'Comprobando…' : 'Comprobar'}</button>}
-        {!working && some && <button className="primary" autoFocus disabled={checking} onClick={apply}>Actualizar</button>}
+        {!working && <Action busy={checking} onClick={check}>{checking ? 'Comprobando…' : 'Comprobar'}</Action>}
+        {!working && some && <Action className="primary" autoFocus disabled={checking} onClick={apply}>Actualizar</Action>}
       </div>
     </div></div>}
     {noHelper && <HelperDialog onClose={() => setNoHelper(false)} onRetry={() => { setNoHelper(false); check() }} />}

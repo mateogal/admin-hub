@@ -144,6 +144,7 @@ app.post('/api/clients/:id/disconnect', async (req, res) => {
   await gateway.disconnect(vault.client(req.params.id).id)
   res.json({ ok: true })
 })
+app.post('/api/clients/:id/check', async (req, res) => { res.json(await gateway.reach(vault.client(req.params.id), req.body?.force === true)) })
 app.get('/api/clients/:id/logs', async (req, res) => { res.json({ text: await gateway.logs(vault.client(req.params.id).id) }) })
 
 app.get('/api/clients/:id/docs', async (req, res) => {

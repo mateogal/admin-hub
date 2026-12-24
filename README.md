@@ -230,6 +230,8 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 | Fortinet IPsec no responde | Cambiá la versión de IKE y revisá el ID local |
 | Fortinet IPsec rechaza el código | El Hub lo envía pegado a la contraseña, como pide Fortinet para otros clientes. No sirve con códigos que llegan por correo |
 | La actualización no puede consultar el repositorio | Ejecutá `git pull` una vez en la carpeta del proyecto, para iniciar la sesión de Git |
+| La VPN conecta, pero no llego a nada desde el PC | Es así a propósito: cada VPN vive aislada dentro del Hub, para poder usar varias a la vez. Abrí el equipo desde el Hub o, para otro programa, tocá **⋯ → Usar en otro programa** |
+| Un equipo no responde con la VPN conectada | La ficha dice el motivo debajo de cada equipo. **Comprobar** lo prueba de nuevo |
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api } from './api.ts'
+import { Action } from './ui.tsx'
 import { forgetUpdate } from './Updates.tsx'
 
 export function Login({ initialized, notice, onDone }: { initialized: boolean; notice: string; onDone: () => void }) {
@@ -31,7 +32,7 @@ export function Login({ initialized, notice, onDone }: { initialized: boolean; n
           <input type="password" required value={repeat} autoComplete="new-password" onChange={e => setRepeat(e.target.value)} />
         </label>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Abriendo…' : initialized ? 'Abrir' : 'Crear y abrir'}</button>
+        <Action type="submit" className="primary" busy={busy}>{busy ? 'Abriendo…' : initialized ? 'Abrir' : 'Crear y abrir'}</Action>
       </form>
     </main>
   )

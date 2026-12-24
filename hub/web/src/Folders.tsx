@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from './api.ts'
+import { Spinner } from './ui.tsx'
 import { callHelper, HelperDialog } from './Native.tsx'
 
 /** Ruta como la muestra el sistema: con \ en Windows y en la red. */
@@ -74,11 +75,11 @@ export function FolderPicker({ start, onPick, onClose }: { start: string; onPick
           ? <button type="button" disabled={busy} onClick={() => go(i.path)}><b>{i.name}{place.path && '/'}</b></button>
           : <span className="muted">{i.name}</span>}</li>)}
         {place && !place.items.length && <li className="muted">Carpeta vacía.</li>}
-        {!place && !error && <li className="muted">Buscando tus carpetas…</li>}
+        {!place && !error && <li className="muted"><Spinner /> Buscando tus carpetas…</li>}
       </ul>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions bar">
-        <span className="muted">{place?.path && summary(place.items)}</span>
+        <span className="muted" role="status">{busy && place ? <><Spinner /> Leyendo…</> : place?.path && summary(place.items)}</span>
         <button type="button" onClick={onClose}>Cancelar</button>
         <button type="button" className="primary" disabled={busy || !place?.path} onClick={() => onPick(place!.path, summary(place!.items))}>Usar esta carpeta</button>
       </div>

@@ -38,6 +38,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
+**Comprobar equipos** (`gateway.reach`): un `docker exec` en el contenedor VPN intenta abrir cada puerto y mira por qué interfaz sale. Se reutiliza 10 minutos, porque algunos servidores VNC bloquean las conexiones repetidas.
+
 **Consola SSH gráfica** (`gateway.openX11`): un contenedor por sesión con Xvnc, openbox, xterm y `ssh -Y`, que escucha solo en el `127.0.0.1` de la red del cliente. Se borra al cerrar la pestaña.
 
 **Programa externo** (`/native`): el Hub abre un puerto local (`tunnels.ts`) y devuelve un pase. El asistente lo canjea y abre el programa. En VNC, el Hub se autentica ante el equipo y ofrece una sesión ya abierta, una sola vez. En SSH, la terminal ejecuta `docker exec` sobre un contenedor de un solo uso; el asistente lo borra cuando se cierra la ventana, porque Docker no avisa.
