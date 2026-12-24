@@ -20,13 +20,17 @@ const compose = (...a) => execFileSync('docker', ['compose', '-p', P, '-f', path
 async function clean() {
   const ids = (await docker('ps', '-aq', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)
   if (ids.length) await docker('rm', '-f', ...ids)
-  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`).catch(() => {})
+  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-uso`).catch(() => {})
   for (const n of (await docker('network', 'ls', '-q', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)) await docker('network', 'rm', n)
   await docker('network', 'rm', `${P}_default`).catch(() => {})
   if (existsSync(marker)) { const d = readFileSync(marker, 'utf8'); if (path.basename(d).startsWith('adminhub-lab-')) rmSync(d, { recursive: true, force: true }); rmSync(marker) }
 }
 await clean()
-if (process.argv[2] === 'clean') process.exit(0)
+if (process.argv[2] === 'clean') {
+  const images = (await docker('images', '--format', '{{.Repository}}:{{.Tag}}')).split('\n').filter(i => i.startsWith(`${P}/`) || i === 'adminhub/lab:latest')
+  if (images.length) await docker('rmi', ...images)
+  process.exit(0)
+}
 
 const dir = mkdtempSync(path.join(tmpdir(), 'adminhub-lab-')); writeFileSync(marker, dir)
 for (const d of ['data', 'docs/Empresa A/Redes']) mkdirSync(path.join(dir, d), { recursive: true })
@@ -37,6 +41,10 @@ writeFileSync(path.join(dir, 'docs/Empresa A/Redes/instalador.exe'), 'x')
 writeFileSync(path.join(dir, 'docs/secreto.txt'), 'fuera de la carpeta del cliente')
 env = { ...env, HUB_PORT: '8421', HUB_PREFIX: P, HUB_SUBNET_BASE: '198.19.0.0', NATIVE_PORTS: '8460-8479', DATA_DIR: path.join(dir, 'data') }
 await Promise.all([docker('build', '-q', '-t', 'adminhub/lab', path.join(root, 'lab')), docker('build', '-q', '-t', 'adminhub/hub', path.join(root, 'hub'))])
+// Imágenes viejas simuladas: una en desuso, una en uso y una de otro proyecto.
+execFileSync('docker', ['build', '-q', '-t', `${P}/driver-wireguard:000000000001`, '-'], { input: 'FROM scratch\nLABEL prueba=1\n', stdio: ['pipe', 'ignore', 'inherit'] })
+await Promise.all([`${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:000000000003`].map(t => docker('tag', 'adminhub/lab', t)))
+await docker('run', '-d', '--name', `${P}-srv-uso`, '--entrypoint', 'sleep', `${P}/driver-l2tp:000000000002`, '600')
 compose('up', '-d', '--no-build', '--wait')
 const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
 await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12')])
@@ -222,6 +230,13 @@ for (let i = 0; i < 20; i++) { if ((await api('GET', '/clients')).json.find(c =>
 await docker('exec', `${P}-srv-b`, 'bash', '-c', 'rm /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; pkill -o sshd; sleep 0.5; /usr/sbin/sshd')
 const fake = await shell((await args((await native(B, sshOf(b))).token)).contenedor, 'hostname\n')
 ok('rechaza un servidor SSH con otra identidad', /IDENTIFICATION HAS CHANGED/.test(fake) && !fake.includes(hostB + '\n'), fake)
+
+const images = (await docker('images', '--format', '{{.Repository}}:{{.Tag}}')).split('\n')
+const mine = images.filter(i => i.startsWith(`${P}/`) && !i.endsWith(':000000000002'))
+ok('borra las imágenes viejas y conserva las que se usan', !images.includes(`${P}/driver-wireguard:000000000001`) && images.includes(`${P}/driver-l2tp:000000000002`) && images.includes(`${P}-ajena/driver-l2tp:000000000003`)
+  && ['driver-wireguard', 'driver-l2tp', 'x11'].every(n => mine.filter(i => i.startsWith(`${P}/${n}:`)).length === 1), mine.join(' '))
+await docker('rm', '-f', `${P}-srv-uso`)
+await docker('rmi', `${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:000000000003`)
 
 const from = (id, cmd) => docker('exec', `${P}-vpn-${id}`, 'bash', '-c', cmd).catch(e => 'ERR ' + e.message)
 const banner = id => from(id, 'exec 3<>/dev/tcp/192.168.1.10/22; head -1 <&3; ip route get 192.168.1.10 | head -1')

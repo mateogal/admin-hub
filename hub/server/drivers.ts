@@ -6,6 +6,8 @@ import tar from 'tar-stream'
 import type { Driver } from './types.ts'
 
 const DIR = process.env.DRIVERS_DIR ?? '/drivers'
+// Cada Hub tiene sus imágenes: el laboratorio no borra las del Hub real.
+const PREFIX = process.env.HUB_PREFIX ?? 'adminhub'
 export const BASE = 'adminhub/driver-base:latest'
 
 export async function list(): Promise<Driver[]> {
@@ -47,6 +49,10 @@ function follow(docker: Docker, stream: NodeJS.ReadableStream) {
   }))
 }
 
+const driverTag = (id: string, base: string, own: string) =>
+  `${PREFIX}/driver-${id}:${createHash('sha256').update(base).update(own).digest('hex').slice(0, 12)}`
+const x11Tag = (hash: string) => `${PREFIX}/x11:${hash.slice(0, 12)}`
+
 let queue: Promise<unknown> = Promise.resolve()
 
 /** Devuelve la imagen del plugin; la construye la primera vez o si cambió algún archivo. */
@@ -56,8 +62,7 @@ export function image(docker: Docker, id: string): Promise<string> {
     const current = await has(docker, BASE)
     if (current?.Config.Labels?.['adminhub.hash'] !== base.hash) await build(docker, base.pack, BASE, { 'adminhub.hash': base.hash })
     const own = await context(`${DIR}/${id}`)
-    const hash = createHash('sha256').update(base.hash).update(own.hash).digest('hex').slice(0, 12)
-    const tag = `adminhub/driver-${id}:${hash}`
+    const tag = driverTag(id, base.hash, own.hash)
     if (!(await has(docker, tag))) await build(docker, own.pack, tag, {})
     return tag
   })
@@ -69,9 +74,34 @@ export function image(docker: Docker, id: string): Promise<string> {
 export function x11Image(docker: Docker): Promise<string> {
   const run = queue.then(async () => {
     const { pack, hash } = await context(`${DIR}/_x11`)
-    const tag = `adminhub/x11:${hash.slice(0, 12)}`
+    const tag = x11Tag(hash)
     if (!(await has(docker, tag))) await build(docker, pack, tag, {})
     return tag
+  })
+  queue = run.catch(() => {})
+  return run
+}
+
+/** Borra las versiones viejas de las imágenes del Hub. Las que usa algún contenedor quedan para la próxima. */
+export function prune(docker: Docker): Promise<void> {
+  const run = queue.then(async () => {
+    const base = (await context(`${DIR}/_base`)).hash
+    const keep = new Set([x11Tag((await context(`${DIR}/_x11`)).hash)])
+    for (const d of await list()) keep.add(driverTag(d.id, base, (await context(`${DIR}/${d.id}`)).hash))
+    const used = new Set((await docker.listContainers({ all: true })).flatMap(c => [c.Image, c.ImageID]))
+    const remove = (ref: string) => docker.getImage(ref).remove().then(() => 1, e => {
+      if (![404, 409].includes(e?.statusCode)) throw e
+      return 0
+    })
+    let removed = 0
+    const ours = new RegExp(`^${PREFIX}/(driver-[a-z0-9-]+|x11):[0-9a-f]{12}$`)
+    for (const i of await docker.listImages()) for (const tag of i.RepoTags ?? []) {
+      if (ours.test(tag) && !keep.has(tag) && !used.has(tag) && !used.has(i.Id)) removed += await remove(tag)
+    }
+    // Restos sin nombre de las construcciones. Los recientes pueden ser de una que está en curso.
+    const loose = await docker.listImages({ filters: { dangling: ['true'], label: ['adminhub.hash'] } })
+    for (const i of loose) if (Date.now() / 1000 - i.Created > 3600 && !used.has(i.Id)) removed += await remove(i.Id)
+    if (removed) console.log(`Limpieza: ${removed} imágenes viejas borradas`)
   })
   queue = run.catch(() => {})
   return run

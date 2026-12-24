@@ -12,6 +12,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Claves guardadas: no salen por la API, no se pueden desviar y no quedan en los contenedores.
 - Asistente de Windows con enlaces reales; el de Linux, en un contenedor Debian con programas simulados.
 - Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
+- Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar

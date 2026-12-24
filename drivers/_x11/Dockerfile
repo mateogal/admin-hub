@@ -1,5 +1,7 @@
 # Consola SSH con aplicaciones gráficas: una pantalla virtual, una terminal y ssh -Y.
 FROM debian:trixie-slim
+# Identifica las imágenes del Hub, también las intermedias, para poder limpiarlas.
+LABEL adminhub.hash=""
 RUN apt-get update && apt-get install -y --no-install-recommends \
       tigervnc-standalone-server openbox xterm openssh-client inetutils-telnet xauth x11-utils x11-xserver-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \

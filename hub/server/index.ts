@@ -313,5 +313,6 @@ server.on('upgrade', async (req, socket, head) => {
   } catch (e) { console.error('Túnel:', (e as Error).message); deny('502 Bad Gateway') }
 })
 await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
+gateway.pruneImages()
 server.listen(8420, '0.0.0.0', () => console.log('Admin Hub listo en el puerto 8420'))
 process.on('SIGTERM', () => { server.close(); process.exit(0) })

@@ -99,6 +99,9 @@ function configTar(values: Record<string, string>, dir = 'hub/cfg', uid = 0) {
   return pack
 }
 
+/** En segundo plano: que falle no afecta a nadie. */
+export const pruneImages = () => { drivers.prune(docker).catch(e => console.error('Limpieza de imágenes:', e.message)) }
+
 export async function connect(c: Client, answers: Record<string, string>) {
   const driver = (await drivers.list()).find(d => d.id === c.vpn.driver)
   if (!driver) throw new HttpError(400, `Falta el plugin de VPN '${c.vpn.driver}'`)
@@ -144,6 +147,7 @@ export async function connect(c: Client, answers: Record<string, string>) {
         if ((await vpn.inspect()).State.Running) throw e
       })
       local.delete(c.id)
+      pruneImages()
     } catch (e) {
       console.error(`[${c.id}]`, (e as Error).message)
       if (!stale()) local.set(c.id, { state: 'error', message: (e as Error).message })

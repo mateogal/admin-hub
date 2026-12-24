@@ -29,6 +29,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | El enlace lleva un pase, no datos | Dura 60 segundos y sirve una vez: una web ajena no puede fabricar uno |
 | Los documentos nunca se descargan | Se abre siempre el original. La vista rápida usa `no-store` |
 | El plugin se construye en la primera conexión | Agregar una VPN es agregar una carpeta |
+| Se borran solas las imágenes viejas | Al iniciar y tras cada conexión. Solo las del Hub (`<prefijo>/driver-*`, `<prefijo>/x11` y restos con la etiqueta `adminhub.hash`), nunca las que están en uso |
 
 ## Recorridos
 
