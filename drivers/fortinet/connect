@@ -3,7 +3,7 @@ set -euo pipefail
 . /hub/lib.sh
 umask 077
 resolve "$(cfg host)" >/dev/null
-conf=$RT/fortinet.conf
+conf=$SECRET/fortinet.conf
 {
   echo "host = $(cfg host)"
   echo "port = $(cfg port 443)"

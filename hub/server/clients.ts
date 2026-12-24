@@ -1,3 +1,4 @@
+import { folder } from './docs.ts'
 import { randomBytes } from 'node:crypto'
 import { MAX_NETS } from './gateway.ts'
 import { HttpError, type Client, type Device, type Driver, type Protocol } from './types.ts'
@@ -6,8 +7,13 @@ const PORTS: Record<Protocol, number> = { rdp: 3389, vnc: 5900, ssh: 22, telnet:
 const newId = () => randomBytes(5).toString('hex')
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n').slice(0, max) : '')
 
-/** Convierte lo que llega del formulario en un cliente válido. Un secreto vacío conserva el anterior. */
-export function parse(body: any, drivers: Driver[], all: Client[], old?: Client): Client {
+/**
+ * Convierte lo que llega del formulario en un cliente válido. Un secreto vacío conserva el anterior.
+ * `sensitive`: se conserva un secreto pero cambia a dónde se enviaría. Sin confirmarlo con la contraseña
+ * maestra, alguien frente a un Hub abierto podría apuntar un equipo a su propio servidor y capturar la clave.
+ */
+export function parse(body: any, drivers: Driver[], all: Client[], old?: Client): { client: Client; sensitive: boolean } {
+  let sensitive = false
   const name = str(body?.name, 80).trim()
   if (!name) throw new HttpError(400, 'Poné un nombre para el cliente')
   if (all.some(c => c.id !== old?.id && c.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, 'Ya hay un cliente con ese nombre')
@@ -15,13 +21,18 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
   const driver = drivers.find(d => d.id === body?.vpn?.driver)
   if (!driver) throw new HttpError(400, 'Elegí un tipo de VPN')
   const config: Record<string, string> = {}
+  let keptVpn = false
   for (const f of driver.fields) {
     if (f.ask) continue
     let v = str(body.vpn.config?.[f.key], 20000)
-    if (f.secret && !v && old?.vpn.driver === driver.id) v = old.vpn.config[f.key] ?? ''
+    if (f.secret && !v && old?.vpn.driver === driver.id) { v = old.vpn.config[f.key] ?? ''; if (v) keptVpn = true }
     if (f.required && !v.trim()) throw new HttpError(400, `VPN: falta ${f.label.toLowerCase()}`)
     if (v) config[f.key] = v
   }
+
+  const before = old?.vpn.config ?? {}
+  const vpnChanged = !!old && (old.vpn.driver !== driver.id || [...Object.keys(before), ...Object.keys(config)].some(k => (before[k] ?? '') !== (config[k] ?? '')))
+  if (vpnChanged && keptVpn) sensitive = true
 
   const devices = (Array.isArray(body.devices) ? body.devices : []).slice(0, 500).map((d: any): Device => {
     const prev = old?.devices.find(o => o.id === d.id)
@@ -31,10 +42,16 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
     if (!host) throw new HttpError(400, 'Hay un equipo sin dirección')
     const port = Number(d.port) || PORTS[protocol]
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new HttpError(400, `Puerto inválido en ${host}`)
+    const moved = !!prev && (prev.host !== host || prev.port !== port || prev.protocol !== protocol)
+    const looser = !!prev && ((d.ignoreCert !== false && !prev.ignoreCert) || (d.forgetHost === true && !!prev.hostKey))
+    const kept = (!!prev?.password && !str(d.password) && d.forgetPassword !== true) || (!!prev?.privateKey && !str(d.privateKey))
+    if (kept && (moved || looser || vpnChanged)) sensitive = true
+    const newKey = str(d.privateKey, 20000)
     return {
       id: prev?.id ?? newId(), protocol, host, port, name: str(d.name, 80).trim() || host,
-      username: str(d.username), password: str(d.password) || prev?.password || '', domain: str(d.domain),
-      privateKey: str(d.privateKey, 20000) || prev?.privateKey || '',
+      username: str(d.username), password: str(d.password) || (d.forgetPassword === true ? '' : prev?.password) || '', domain: str(d.domain),
+      privateKey: newKey || prev?.privateKey || '', keyInfo: newKey ? undefined : prev?.keyInfo,
+      hostKey: moved || vpnChanged || d.forgetHost === true ? undefined : prev?.hostKey,
       keyboard: typeof d.keyboard === 'string' && /^[a-z-]{2,30}$/.test(d.keyboard) ? d.keyboard : 'es-latam-qwerty',
       ignoreCert: d.ignoreCert !== false, autoOpen: d.autoOpen === true, x11: d.x11 !== false,
     }
@@ -43,10 +60,11 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
   let net = old?.net ?? 0
   if (!old) { const used = new Set(all.map(c => c.net)); while (used.has(net)) net++ }
   if (net >= MAX_NETS) throw new HttpError(400, 'Se alcanzó el máximo de clientes')
-  return {
+  const client: Client = {
     id: old?.id ?? newId(), name, net, devices, vpn: { driver: driver.id, config },
-    notes: old?.notes ?? '', docsPath: str(body.docsPath).replace(/\\/g, '/').trim(),
+    notes: old?.notes ?? '', docsPath: folder(str(body.docsPath)),
   }
+  return { client, sensitive }
 }
 
 /** Versión para el navegador: nunca incluye contraseñas ni claves. */
@@ -61,6 +79,6 @@ export function publicView(c: Client, drivers: Driver[]) {
       config: Object.fromEntries(Object.entries(c.vpn.config).filter(([k]) => known.has(k) && !secret.has(k))),
       saved: Object.keys(c.vpn.config).filter(k => secret.has(k)),
     },
-    devices: c.devices.map(({ password, privateKey, ...d }) => ({ ...d, x11: d.x11 !== false, hasPassword: !!password, hasKey: !!privateKey })),
+    devices: c.devices.map(({ password, privateKey, hostKey, ...d }) => ({ ...d, x11: d.x11 !== false, hasPassword: !!password, hasKey: !!privateKey, hasHostKey: !!hostKey })),
   }
 }

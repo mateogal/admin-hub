@@ -1,0 +1,128 @@
+#!/bin/bash
+# Asistente de Admin Hub para Linux. Lo invoca el navegador con adminhub://abrir/<pase>.
+# Canjea el pase en el Hub local y abre el programa. Nunca recibe contraseñas.
+set -uo pipefail
+proyecto=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+
+problema() {
+  if [ -n "${SIMULAR:-}" ]; then echo "PROBLEMA $1"
+  elif command -v zenity >/dev/null; then zenity --warning --title='Admin Hub' --no-markup --text="$1"
+  elif command -v kdialog >/dev/null; then kdialog --title 'Admin Hub' --sorry "$1"
+  else notify-send 'Admin Hub' "$1" 2>/dev/null || echo "$1" >&2; fi
+  exit 1
+}
+abrir() { if [ -n "${SIMULAR:-}" ]; then echo "ABRIR $*"; else setsid "$@" >/dev/null 2>&1 & fi; }
+config() { # variable, valor por defecto
+  local v; v=$(sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p" "$proyecto/.env" 2>/dev/null | tail -1)
+  v=${v#[\"\']}; v=${v%[\"\']}; printf '%s' "${v:-${2:-}}"
+}
+en_terminal() {
+  local t
+  for t in x-terminal-emulator gnome-terminal konsole xfce4-terminal kitty alacritty xterm; do
+    command -v $t >/dev/null || continue
+    case $t in gnome-terminal) abrir $t -- "$@" ;; xfce4-terminal) abrir $t -x "$@" ;; kitty) abrir $t "$@" ;; *) abrir $t -e "$@" ;; esac
+    return
+  done
+  problema 'No encontré una terminal instalada.'
+}
+
+# Ruta completa de un documento. Una carpeta sin / inicial es relativa a DOCS_DIR (versiones anteriores).
+ruta_doc() { # raíz, ruta
+  local r=$1 base f
+  if [[ $r != /* ]]; then
+    base=${ADMINHUB_DOCS:-$(config DOCS_ORIGINAL "$(config DOCS_DIR ./documentos)")}
+    [[ $base == /* ]] || base=$proyecto/$base
+    r=$base/$r
+  fi
+  r=$(realpath -ms -- "$r"); f=$(realpath -ms -- "$r/$2")
+  [[ $f == "$r" || $f == "${r%/}"/* ]] && printf '%s' "$f"
+}
+
+lugares() {
+  local d docs
+  docs=$(xdg-user-dir DOCUMENTS 2>/dev/null)
+  printf 'Carpeta personal\t%s\n' "$HOME"
+  if [ -d "${docs:-}" ] && [ "$docs" != "$HOME" ]; then printf 'Documentos\t%s\n' "$docs"; fi
+  for d in /media/"$USER"/* /run/media/"$USER"/* /mnt/* /run/user/"$UID"/gvfs/*; do
+    if [ -d "$d" ]; then printf '%s\t%s\n' "${d##*/}" "$d"; fi
+  done
+  printf 'Todo el equipo\t/\n'
+}
+recorrer() {
+  timeout 12 find -H "$1" -mindepth 1 -maxdepth 16 -name '.*' -prune -o -mindepth 1 -printf '%Y\t0\t0\t%P\n' 2>/dev/null | head -n 100000
+  local s=("${PIPESTATUS[@]}")
+  if [ "${s[0]}" = 124 ] || [ "${s[0]}" = 141 ]; then echo '!'; fi
+}
+
+# Atiende al Hub mientras la web está en uso: lista carpetas y muestra documentos. No escribe ni copia nada.
+servicio() { # clave
+  local url=http://127.0.0.1:$puerto_hub/api/assistant fallas=0 codigo ruta accion id error
+  local pedir=(curl -sS --noproxy '*' -X POST -H "X-AdminHub-Asistente: $1" -H 'Content-Type: application/octet-stream')
+  while [ $fallas -lt 10 ]; do
+    if ! texto=$("${pedir[@]}" -m 40 -w '\nhttp=%{http_code}\n' "$url/next" 2>/dev/null); then fallas=$((fallas + 1)); sleep 1; continue; fi
+    fallas=0; codigo=$(dato http)
+    [ "$codigo" = 204 ] && continue
+    [ "$codigo" = 200 ] || return 0   # el Hub lo dio por terminado
+    id=$(dato id); accion=$(dato accion); error=''
+    [[ $id =~ ^[0-9a-f]{16}$ ]] || return 1
+    ruta=$(ruta_doc "$(dato raiz)" "$(dato ruta)") || error=no-existe
+    if [ "$accion" != raices ] && [ -z "$error" ]; then
+      if [ ! -e "$ruta" ]; then error=no-existe
+      elif [ "$accion" = leer ] && [ ! -f "$ruta" ]; then error=no-existe
+      elif [ "$accion" != leer ] && [ ! -d "$ruta" ]; then error=no-existe
+      elif [ ! -r "$ruta" ]; then error=sin-permiso; fi
+    fi
+    if [ -n "$error" ]; then "${pedir[@]}" -H "X-AdminHub-Error: $error" -d '' "$url/result/$id"
+    else
+      case $accion in
+        raices) lugares ;;
+        listar) printf 'r\t%s\n' "$ruta"; find -H "$ruta" -mindepth 1 -maxdepth 1 -printf '%Y\t%s\t%T@\t%f\n' 2>/dev/null ;;
+        recorrer) recorrer "$ruta" ;;
+        leer) cat -- "$ruta" ;;
+      esac | "${pedir[@]}" -T - "$url/result/$id"
+    fi >/dev/null 2>&1
+  done
+}
+
+[[ ${1:-} =~ ^adminhub://abrir/([A-Za-z0-9_-]{43})/?$ ]] || problema 'El enlace no es válido.'
+puerto_hub=${ADMINHUB_PORT:-$(config HUB_PORT 8420)}
+texto=$(curl -fsS --noproxy '*' -m 10 -X POST -H 'X-AdminHub-Asistente: 1' "http://127.0.0.1:$puerto_hub/api/launch/${BASH_REMATCH[1]}") ||
+  problema 'El enlace ya se usó o venció. Volvé a abrirlo desde el Hub.'
+dato() { sed -n "s/^$1=//p" <<<"$texto" | head -1; }
+
+puerto=$(dato puerto)
+[[ $puerto =~ ^[0-9]{0,5}$ ]] || problema 'Respuesta inesperada del Hub.'
+case $(dato tipo) in
+  rdp)
+    usuario=$(dato usuario)
+    if command -v remmina >/dev/null; then abrir remmina -c "rdp://127.0.0.1:$puerto"
+    else
+      cliente=$(command -v xfreerdp3 || command -v xfreerdp) || problema 'Instalá Remmina o FreeRDP para abrir RDP.'
+      en_terminal "$cliente" "/v:127.0.0.1:$puerto" ${usuario:+"/u:$usuario"} /dynamic-resolution +clipboard
+    fi ;;
+  vnc)
+    visor=$(config VNC_VIEWER)
+    [ -n "$visor" ] || visor=$(command -v vncviewer || command -v xtightvncviewer) || true
+    if [ -n "$visor" ]; then abrir "$visor" "127.0.0.1::$puerto"
+    elif command -v remmina >/dev/null; then abrir remmina -c "vnc://127.0.0.1:$puerto"
+    else problema 'Instalá TigerVNC o Remmina para abrir VNC.'; fi ;;
+  terminal)
+    contenedor=$(dato contenedor)
+    [[ $contenedor =~ ^[0-9a-f]{12}$ ]] || problema 'Respuesta inesperada del Hub.'
+    en_terminal docker exec -it "$contenedor" /x11/native.sh abrir
+    [ -z "${SIMULAR:-}" ] || exit 0
+    # Docker no avisa al contenedor si se cierra la ventana: sin esto, la sesión SSH quedaría abierta.
+    command -v pgrep >/dev/null || exit 0
+    for _ in $(seq 20); do pgrep -f "exec -it $contenedor" >/dev/null && break; sleep 0.5; done
+    while pgrep -f "exec -it $contenedor" >/dev/null; do sleep 2; done
+    docker kill "$contenedor" >/dev/null 2>&1
+    exit 0 ;;
+  archivo)
+    ruta=$(ruta_doc "$(dato raiz)" "$(dato ruta)") || problema 'La ruta está fuera de la carpeta de documentos.'
+    [ -e "$ruta" ] || problema "No encuentro el original: $ruta"
+    # Una carpeta se abre; si en realidad es un archivo, se abre la carpeta que lo contiene.
+    if [ -n "$(dato carpeta)" ] && [ ! -d "$ruta" ]; then ruta=$(dirname -- "$ruta"); fi
+    if [ -n "${SIMULAR:-}" ]; then echo "ORIGINAL $ruta"; else abrir xdg-open "$ruta"; fi ;;
+  servicio) servicio "$(dato clave)" ;;
+  *) problema 'Actualizá el asistente: no conozco esa acción.' ;;
+esac

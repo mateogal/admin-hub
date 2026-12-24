@@ -7,11 +7,13 @@ services:
     ports:
       # Solo accesible desde este equipo. No lo expongas a la red: el Hub controla Docker.
       - "127.0.0.1:${HUB_PORT:-8420}:8420"
+      # Puertos para abrir equipos con programas externos; solo escuchan mientras se usan.
+      - "127.0.0.1:${NATIVE_PORTS:-8430-8449}:${NATIVE_PORTS:-8430-8449}"
     environment:
       HUB_PREFIX: ${HUB_PREFIX:-adminhub}
       HUB_SUBNET_BASE: ${HUB_SUBNET_BASE:-198.18.0.0}
+      NATIVE_PORTS: ${NATIVE_PORTS:-8430-8449}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DATA_DIR:-./data}:/data
-      - ${DOCS_DIR:-./documentos}:/docs:ro
       - ./drivers:/drivers:ro

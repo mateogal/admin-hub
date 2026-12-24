@@ -6,6 +6,12 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 
 - Dos VPN simultáneas, WireGuard y L2TP/IPsec, con la misma IP remota.
 - RDP, VNC, SSH clásico y SSH con aplicaciones gráficas.
+- Programas externos: TightVNC y SSH en Windows Terminal entran solos. Escritorio remoto llega al equipo; el inicio de sesión no se completó en la prueba.
+- Cerrar la ventana de la terminal termina la sesión SSH.
+- Claves SSH Ed25519: creación, instalación e ingreso.
+- Claves guardadas: no salen por la API, no se pueden desviar y no quedan en los contenedores.
+- Asistente de Windows con enlaces reales; el de Linux, en un contenedor Debian con programas simulados.
+- Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
 ## Sin probar
@@ -14,8 +20,10 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - L2TP y WireGuard contra servidores reales de clientes.
 - RDP contra Windows (el laboratorio usa xrdp).
 - Linux nativo y macOS.
-- Documentación en una carpeta SMB.
+- Documentación en un servidor SMB real (se probó `\\localhost\C$`).
 - Telnet.
+- El asistente en un escritorio Linux real, y su apertura desde el navegador en Windows (se probó llamándolo directamente).
+- Claves RSA 4096 contra un servidor antiguo.
 
 ## Pendiente
 
@@ -24,7 +32,8 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Transferencia de archivos en RDP y SSH.
 - Consolas web de los clientes (routers, iLO, etc.) a través de su VPN.
 - Reconexión automática de una VPN caída.
-- Guardar y verificar las huellas de los servidores SSH.
+- Verificar la identidad del servidor también en la terminal SSH clásica.
+- Inicio de sesión de Telnet en la terminal del PC.
 - Cambiar la contraseña maestra.
 
 ## Descartado

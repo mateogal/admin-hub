@@ -5,6 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
+import { connect as tcp } from 'node:net'
 
 const root = path.resolve(import.meta.dirname, '..')
 const URL_ = 'http://localhost:8421', P = 'adminhublab', PASSWORD = 'laboratorio-local'
@@ -30,8 +32,10 @@ const dir = mkdtempSync(path.join(tmpdir(), 'adminhub-lab-')); writeFileSync(mar
 for (const d of ['data', 'docs/Empresa A/Redes']) mkdirSync(path.join(dir, d), { recursive: true })
 writeFileSync(path.join(dir, 'docs/Empresa A/Accesos.txt'), 'Documento de prueba de Empresa A\n')
 writeFileSync(path.join(dir, 'docs/Empresa A/Redes/Diagrama de conexión.md'), '# Red\n')
+writeFileSync(path.join(dir, 'docs/Empresa A/Redes/Contrato año 2026.docx'), 'x')
+writeFileSync(path.join(dir, 'docs/Empresa A/Redes/instalador.exe'), 'x')
 writeFileSync(path.join(dir, 'docs/secreto.txt'), 'fuera de la carpeta del cliente')
-env = { ...env, HUB_PORT: '8421', HUB_PREFIX: P, HUB_SUBNET_BASE: '198.19.0.0', DATA_DIR: path.join(dir, 'data'), DOCS_DIR: path.join(dir, 'docs') }
+env = { ...env, HUB_PORT: '8421', HUB_PREFIX: P, HUB_SUBNET_BASE: '198.19.0.0', NATIVE_PORTS: '8460-8479', DATA_DIR: path.join(dir, 'data') }
 await Promise.all([docker('build', '-q', '-t', 'adminhub/lab', path.join(root, 'lab')), docker('build', '-q', '-t', 'adminhub/hub', path.join(root, 'hub'))])
 compose('up', '-d', '--no-build', '--wait')
 const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
@@ -59,8 +63,8 @@ const dev = [
   { protocol: 'ssh', name: 'Linux clásico', host: '192.168.1.10', username: 'tecnico', password: 'lab-tecnico', x11: false },
   { protocol: 'ssh', name: 'Linux', host: '192.168.1.10', username: 'tecnico', password: 'lab-tecnico' },
 ]
-const a = await api('POST', '/clients', { name: 'Empresa A', docsPath: 'Empresa A', devices: dev, vpn: { driver: 'wireguard', config: { config: conf.replace('ENDPOINT', '198.19.0.4') } } })
-const b = await api('POST', '/clients', { name: 'Empresa B', devices: dev, vpn: { driver: 'l2tp', config: { host: '198.19.0.12', psk: 'lab-psk', username: 'tecnico', password: 'lab "vpn" 1', routes: '192.168.1.0/24' } } })
+const a = await api('POST', '/clients', { name: 'Empresa A', devices: dev, vpn: { driver: 'wireguard', config: { config: conf.replace('ENDPOINT', '198.19.0.4') } } })
+const b = await api('POST', '/clients', { name: 'Empresa B', docsPath: 'Empresa A', devices: dev, vpn: { driver: 'l2tp', config: { host: '198.19.0.12', psk: 'lab-psk', username: 'tecnico', password: 'lab "vpn" 1', routes: '192.168.1.0/24' } } })
 ok('alta de clientes', a.status === 201 && b.status === 201, a.text + b.text)
 ok('teclado español por defecto', a.json.devices[0].keyboard === 'es-latam-qwerty', a.json.devices[0].keyboard)
 ok('la API no devuelve secretos', !/PrivateKey|lab-psk|lab-tecnico|labvnc/.test((await api('GET', '/clients')).text))
@@ -68,9 +72,63 @@ ok('el archivo guardado está cifrado', !/Empresa|192\.168/.test(readFileSync(pa
 const A = a.json.id, B = b.json.id
 const saved = await api('PUT', `/clients/${A}`, { ...a.json })
 ok('editar conserva los secretos', saved.status === 200 && saved.json.devices[0].hasPassword && saved.json.vpn.saved.length === 1, saved.text)
-ok('listar documentos', (await api('GET', `/clients/${A}/docs`)).json?.length === 2)
-ok('buscar documentos sin tildes', (await api('GET', `/clients/${A}/docs?q=conexion`)).json?.length === 1)
+// Asistente real, como lo abre el navegador. Termina solo cuando el Hub deja de usarlo.
+const helperEnv = { ...process.env, ADMINHUB_PORT: '8421', ADMINHUB_DOCS: path.join(dir, 'docs') }
+const helperCmd = token => (process.platform === 'win32'
+  ? ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'asistente/abrir.ps1'), `adminhub://abrir/${token}`]]
+  : ['bash', [path.join(root, 'asistente/abrir.sh'), `adminhub://abrir/${token}`]])
+const startHelper = async () => {
+  const { token } = (await api('POST', '/assistant', {})).json
+  // En Windows, "detached" le daría una consola propia y visible.
+  const p = spawn(...helperCmd(token), { env: helperEnv, stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); p.unref()
+  for (let i = 0; i < 40 && !(await api('GET', '/assistant')).json.connected; i++) await sleep(250)
+  return p
+}
+const folders = async p => (await api('GET', `/folders?path=${encodeURIComponent(p)}`))
+const names = r => (r.json?.items ?? []).map(i => i.name)
+ok('sin asistente lo avisa', (await folders('')).status === 424)
+let helperProc = await startHelper()
+const slash = p => p.replaceAll('\\', '/')
+const [places, parentDir, noDir] = [await folders(''), await folders(path.join(dir, 'docs')), await folders(path.join(dir, 'no existe'))]
+ok('explora los discos y carpetas del PC', places.json?.items.length > 1 && noDir.status === 404 && names(parentDir).join() === 'Empresa A,secreto.txt' && parentDir.json.parent === slash(dir), places.text + parentDir.text + noDir.text)
+const chosen = parentDir.json.items[0].path
+await api('PUT', `/clients/${A}/docs`, { path: chosen })
+ok('guarda la carpeta elegida', (await api('GET', '/clients')).json.find(c => c.id === A).docsPath === chosen && chosen === slash(path.join(dir, 'docs/Empresa A')), chosen)
+const listed = await api('GET', `/clients/${A}/docs`)
+ok('detecta el contenido', names(listed).join() === 'Redes,Accesos.txt' && listed.json.items[1].size === 33 && Math.abs(Date.now() - listed.json.items[1].modified) < 600_000, listed.text)
+ok('una carpeta guardada antes sigue funcionando', names(await api('GET', `/clients/${B}/docs`)).join() === 'Redes,Accesos.txt')
+const search = async q => names(await api('GET', `/clients/${A}/docs?q=${encodeURIComponent(q)}`)).join()
+ok('buscar documentos sin tildes', await search('conexion') === 'Diagrama de conexión.md' && await search('redes 2026') === 'Contrato año 2026.docx')
 ok('no se puede salir de la carpeta', (await api('GET', `/clients/${A}/file?path=${encodeURIComponent('../secreto.txt')}`)).status === 404)
+
+writeFileSync(path.join(dir, 'docs/Empresa A/Grande.pdf'), Buffer.alloc(40 << 20))
+// Documentos: nunca se descargan, el asistente abre el original.
+const file = p => fetch(`${URL_}/api/clients/${A}/file?path=${encodeURIComponent(p)}`, { headers: { cookie } })
+const [word, txt] = await Promise.all([file('Redes/Contrato año 2026.docx'), file('Accesos.txt')])
+ok('ningún documento se descarga', word.status === 415 && txt.status === 200 && txt.headers.get('content-disposition') === 'inline' && txt.headers.get('cache-control') === 'no-store' && await txt.text() === 'Documento de prueba de Empresa A\n')
+const launch = (token, headers = { 'x-adminhub-asistente': '1' }) => fetch(`${URL_}/api/launch/${token}`, { method: 'POST', headers })
+const helper = token => {
+  const [cmd, args] = helperCmd(token)
+  return run(cmd, process.platform === 'win32' ? [...args, '-Simular'] : args, { env: { ...helperEnv, SIMULAR: '1' }, encoding: process.platform === 'win32' ? 'latin1' : 'utf8' }).then(r => r.stdout.trim(), e => (e.stdout || e.message).trim())
+}
+const openDoc = async p => (await api('POST', `/clients/${A}/open`, { path: p })).json?.token
+const [doc, exe] = await Promise.all([openDoc('Redes/Contrato año 2026.docx').then(helper), openDoc('Redes/instalador.exe').then(helper)])
+ok('el asistente abre el documento original', /^ORIGINAL .*docs.Empresa A.Redes.Contrato a.o 2026\.docx$/.test(doc), doc)
+const cut = new AbortController()
+await (await fetch(`${URL_}/api/clients/${A}/file?path=Grande.pdf`, { headers: { cookie }, signal: cut.signal })).body.getReader().read(); cut.abort()
+ok('cerrar una vista a mitad de carga no traba al asistente', (await api('GET', `/clients/${A}/docs?path=Redes`)).json?.items.length === 3)
+rmSync(path.join(dir, 'docs/Empresa A/Grande.pdf'))
+ok('un ejecutable abre su carpeta, no se ejecuta', /^ORIGINAL .*Redes$/.test(exe), exe)
+ok('no se puede abrir nada fuera de la carpeta', (await api('POST', `/clients/${A}/open`, { path: '../secreto.txt' })).status === 404)
+const pass = await openDoc('Accesos.txt')
+ok('los pases sirven una sola vez y solo al asistente', (await launch(pass, {})).status === 404 && (await launch(pass)).status === 200 && (await launch(pass)).status === 404)
+
+// Cambiar el destino conservando la clave guardada exige la contraseña maestra.
+const edit = async (id, change, extra = {}) => { const c = (await api('GET', '/clients')).json.find(c => c.id === id); change(c); return api('PUT', `/clients/${id}`, { ...c, ...extra }) }
+const evil = c => { c.devices[0].host = '10.66.66.66' }
+ok('no se puede desviar una clave guardada', (await edit(A, evil)).status === 428 && (await edit(A, evil, { master: 'incorrecta' })).status === 428)
+ok('ni desviando la VPN', (await edit(B, c => { c.vpn.config.host = '10.66.66.66' })).status === 428)
+ok('con la contraseña maestra sí se puede', (await edit(A, evil, { master: PASSWORD })).status === 200 && (await edit(A, c => { c.devices[0].host = '192.168.1.10' }, { master: PASSWORD })).status === 200)
 
 const t0 = Date.now()
 await Promise.all([api('POST', `/clients/${A}/connect`, {}), api('POST', `/clients/${B}/connect`, {})])
@@ -103,8 +161,45 @@ function open(client, d) {
 const sessions = [[A, a], [B, b]].flatMap(([id, c]) => c.json.devices.map(d => [c.json.name, d, open(id, d)]))
 for (const [n, d, p] of sessions) { const r = await p; ok(`${n}: ${d.protocol.toUpperCase()} a ${d.host}`, r === 'ok', r) }
 
+// Clave SSH automática: la instala, la prueba y borra la contraseña. Desde acá, Empresa A entra solo con la clave.
+const sshOf = c => c.json.devices.find(d => d.x11 && d.protocol === 'ssh'), kind = (c, p) => c.json.devices.find(d => d.protocol === p)
+const made = await api('POST', `/clients/${A}/devices/${sshOf(a).id}/key`, { type: 'ed25519', install: true, dropPassword: true })
+const after = (await api('GET', '/clients')).json.find(c => c.id === A).devices.find(d => d.id === sshOf(a).id)
+ok('crea, instala y comprueba una clave SSH', made.status === 200 && /^ssh-ed25519 /.test(made.json.publicKey) && after.hasKey && !after.hasPassword && after.hasHostKey, made.text)
+ok('la clave privada no sale por la API', !/PRIVATE KEY/.test(made.text + JSON.stringify(after)))
+
+// Programas externos.
+const native = async (id, d) => (await api('POST', `/clients/${id}/devices/${d.id}/native`, {})).json
+const talk = (port, steps) => new Promise(done => {
+  const s = tcp(port, '127.0.0.1'); let buf = Buffer.alloc(0)
+  const t = setTimeout(() => end(''), 8000), end = r => { clearTimeout(t); s.destroy(); done(r) }
+  s.on('error', () => end('')); s.on('close', () => end(''))
+  const next = () => { while (steps.length && buf.length >= steps[0][0]) { const [n, fn] = steps.shift(); const r = fn(buf.subarray(0, n)); buf = buf.subarray(n); if (typeof r === 'string') return end(r); if (r) s.write(r) } }
+  s.on('connect', next); s.on('data', d => { buf = Buffer.concat([buf, d]); next() })
+})
+const args = async token => Object.fromEntries((await (await launch(token)).text()).trim().split('\n').map(l => l.split('=')))
+const vncSteps = () => [[12, () => 'RFB 003.008\n' && Buffer.from('RFB 003.008\n')], [2, b => b[1] === 1 ? Buffer.from([1]) : 'sin acceso'], [4, () => Buffer.from([1])], [24, b => `${b.readUInt16BE(0)}x${b.readUInt16BE(2)}`]]
+const [rdpN, vncN, sshN, sshB] = await Promise.all([native(A, kind(a, 'rdp')), native(B, kind(b, 'vnc')), native(A, sshOf(a)), native(B, sshOf(b))])
+const [rdpA, vncA, sshA, sshBA] = await Promise.all([rdpN, vncN, sshN, sshB].map(n => args(n.token)))
+ok('RDP externo llega al equipo por la VPN', await talk(Number(rdpA.puerto), [[0, () => Buffer.from('030000130ee000000000000100080003000000', 'hex')], [4, b => b[0] === 3 ? 'rdp' : 'no']]) === 'rdp' && rdpN.asksPassword === true)
+const size = await talk(Number(vncA.puerto), vncSteps())
+ok('VNC externo entra solo, sin entregar la clave', /^\d{3,4}x\d{3,4}$/.test(size) && !JSON.stringify(vncA).includes('labvnc'), size)
+ok('ese acceso VNC sirve una sola vez', await talk(Number(vncA.puerto), vncSteps()) === '')
+const shell = (box, input) => new Promise(done => {
+  const p = spawn('docker', ['exec', '-i', box, '/x11/native.sh', 'abrir']); let out = ''
+  p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d }); p.on('close', () => done(out))
+  setTimeout(() => p.kill(), 20000).unref(); p.stdin.end(input)
+})
+const left = await docker('exec', `${P}-vpn-${B}`, 'ls', '/run/hub')
+const [shA, shB] = await Promise.all([shell(sshA.contenedor, 'hostname; exit\n'), shell(sshBA.contenedor, 'hostname; exit\n')])
+const [hostA, hostB] = await Promise.all([docker('exec', `${P}-srv-a`, 'hostname'), docker('exec', `${P}-srv-b`, 'hostname')])
+ok('SSH externo entra solo, con clave y con contraseña', shA.includes(hostA) && shB.includes(hostB), shA + '\n---\n' + shB)
+ok('la VPN conectada ya no tiene credenciales en su contenedor', !/cfg|secret/.test(left), left)
+const raw = (await api('POST', `/clients/${A}/devices/${sshOf(a).id}/port`, {})).json.port
+ok('puerto local para otros programas', /^SSH-/.test(await talk(raw, [[4, b => b.toString()]])))
+
 // Aplicación gráfica remota: escribe `xclock` en la consola y busca su ventana en la pantalla de esa sesión.
-const boxes = async id => (await docker('ps', '-q', '--filter', `label=${P}.client=${id}`, '--filter', `label=${P}.role=x11`)).split('\n').filter(Boolean)
+const boxes = async id => (await docker('ps', '-q', '--filter', `label=${P}.client=${id}`, '--filter', `label=${P}.role=console`)).split('\n').filter(Boolean)
 async function graphical(client, d) {
   const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
   ws.onmessage = e => { for (const m of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) ws.send(`4.sync,${m[1]};`) }
@@ -114,13 +209,19 @@ async function graphical(client, d) {
   for (let i = 0; box && i < 40 && !/tecnico@/.test(found); i++) { await sleep(250); found = await windows() }
   for (const ch of 'xclock\r') { const k = String(ch === '\r' ? 0xff0d : ch.charCodeAt(0)); for (const p of [1, 0]) ws.send(`3.key,${k.length}.${k},1.${p};`); await sleep(20) }
   for (let i = 0; box && i < 40 && !/"xclock"/.test(found); i++) { await sleep(250); found = await windows() }
-  const leak = box && (await docker('inspect', box)).includes('lab-tecnico')
+  const leak = box && ((await docker('inspect', box)).includes('lab-tecnico') || (await docker('exec', box, 'ls', '/run/hub')).includes('cfg'))
   ws.close(); await sleep(2500)
   return { ok: /"xclock"/.test(found), leak, left: (await boxes(client)).length, found }
 }
 const gui = await Promise.all([[A, a], [B, b]].map(([id, c]) => graphical(id, c.json.devices.find(d => d.x11 && d.protocol === 'ssh'))))
 ok('aplicación gráfica por SSH en ambos clientes a la vez', gui.every(g => g.ok), gui.map(g => g.found).join('\n---\n'))
 ok('la consola gráfica no expone la contraseña y se borra al cerrar', gui.every(g => !g.leak && g.left === 0), JSON.stringify(gui.map(g => [g.leak, g.left])))
+
+// Si alguien reemplaza el servidor, no se le envía la contraseña.
+for (let i = 0; i < 20; i++) { if ((await api('GET', '/clients')).json.find(c => c.id === B).devices.find(d => d.id === sshOf(b).id).hasHostKey) break; await sleep(500) }
+await docker('exec', `${P}-srv-b`, 'bash', '-c', 'rm /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; pkill -o sshd; sleep 0.5; /usr/sbin/sshd')
+const fake = await shell((await args((await native(B, sshOf(b))).token)).contenedor, 'hostname\n')
+ok('rechaza un servidor SSH con otra identidad', /IDENTIFICATION HAS CHANGED/.test(fake) && !fake.includes(hostB + '\n'), fake)
 
 const from = (id, cmd) => docker('exec', `${P}-vpn-${id}`, 'bash', '-c', cmd).catch(e => 'ERR ' + e.message)
 const banner = id => from(id, 'exec 3<>/dev/tcp/192.168.1.10/22; head -1 <&3; ip route get 192.168.1.10 | head -1')
@@ -143,6 +244,8 @@ compose('up', '-d', '--no-build', '--force-recreate', '--wait')
 ok('tras reiniciar el Hub pide la contraseña', (await api('GET', '/clients')).status === 401 && (await api('POST', '/login', { password: 'incorrecta' })).status === 401)
 await api('POST', '/login', { password: PASSWORD })
 ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).json?.length === 2 && (await api('GET', '/status')).json?.[B]?.state === 'connected')
+for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
+ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
 const again = await open(B, b.json.devices[0])
 ok('se puede abrir RDP después del reinicio', again === 'ok', again)
 console.log(bad ? `\n${bad} pruebas fallaron` : `\nTodo bien. Laboratorio abierto en ${URL_}  (contraseña maestra: ${PASSWORD})`)

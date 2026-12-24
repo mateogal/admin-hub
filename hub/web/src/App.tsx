@@ -3,6 +3,7 @@ import { api, fileUrl, type Drivers, type Field, type PublicClient, type PublicD
 import { ClientForm } from './ClientForm.tsx'
 import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
+import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog } from './Native.tsx'
 import { Session } from './Session.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
@@ -36,6 +37,9 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   const [editing, setEditing] = useState<PublicClient | 'new' | null>(null)
   const [asking, setAsking] = useState<{ client: PublicClient; fields: Field[]; done: (ok: boolean) => void } | null>(null)
   const [toast, setToast] = useState('')
+  const [noHelper, setNoHelper] = useState(false)
+  const [port, setPort] = useState<{ client: PublicClient; device: PublicDevice; port: number } | null>(null)
+  const [key, setKey] = useState<{ client: string; device: string } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), [])
@@ -75,6 +79,43 @@ function Hub({ onLogout }: { onLogout: () => void }) {
     try { await api('POST', `/clients/${c.id}/connect`, {}); await refresh(); return true } catch (e) { fail(e); return false }
   }, [statuses, drivers, refresh, fail])
 
+  /** Conecta y espera a que el túnel esté activo. */
+  const connectAndWait = useCallback(async (c: PublicClient): Promise<boolean> => {
+    if (!(await connect(c))) return false
+    for (let i = 0; i < 300; i++) {
+      const s = (await api<Statuses>('GET', '/status'))[c.id]
+      if (s?.state === 'connected') return true
+      if (!s || s.state !== 'connecting') { setToast(`VPN de ${c.name}: ${s?.message ?? 'desconectada'}`); return false }
+      if (i === 0) setToast(`Conectando la VPN de ${c.name}…`)
+      await new Promise(r => setTimeout(r, 700))
+    }
+    return false
+  }, [connect])
+
+  const viaHelper = useCallback(async (token: string) => { if (!(await callHelper(token))) setNoHelper(true) }, [])
+
+  const openNative = useCallback(async (c: PublicClient, d: PublicDevice) => {
+    try {
+      if (!(await connectAndWait(c))) return
+      const r = await api('POST', `/clients/${c.id}/devices/${d.id}/native`, {})
+      setToast(r.asksPassword ? `${nativeName(d)} te va a pedir la contraseña.${d.username ? ` Usuario: ${d.domain ? `${d.domain}\\` : ''}${d.username}` : ''}` : `Abriendo ${d.name} en ${nativeName(d)}…`)
+      await viaHelper(r.token)
+    } catch (e) { fail(e) }
+  }, [connectAndWait, viaHelper, fail])
+
+  const openPort = useCallback(async (c: PublicClient, d: PublicDevice) => {
+    try { if (await connectAndWait(c)) setPort({ client: c, device: d, port: (await api<{ port: number }>('POST', `/clients/${c.id}/devices/${d.id}/port`, {})).port }) } catch (e) { fail(e) }
+  }, [connectAndWait, fail])
+
+  /** Abre el archivo en su ubicación original, con el programa del PC. */
+  const openOriginal = useCallback(async (c: PublicClient, path: string, folder = false) => {
+    try {
+      const r = await api('POST', `/clients/${c.id}/open`, { path, folder })
+      setToast(r.folder ? 'Abriendo la carpeta…' : `Abriendo ${path.split('/').pop()}…`)
+      await viaHelper(r.token)
+    } catch (e) { fail(e) }
+  }, [viaHelper, fail])
+
   const disconnect = useCallback(async (c: PublicClient) => {
     setTabs(t => t.filter(x => !(x.kind === 'session' && x.client === c.id)))
     try { await api('POST', `/clients/${c.id}/disconnect`, {}); await refresh() } catch (e) { fail(e) }
@@ -87,7 +128,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
     setActive(added[0].key)
   }, [connect])
 
-  const openDoc = useCallback((c: PublicClient, path: string) => {
+  const openPreview = useCallback((c: PublicClient, path: string) => {
     const key = `d:${c.id}:${path}`
     setTabs(t => (t.some(x => x.key === key) ? t : [...t, { key, client: c.id, title: path.split('/').pop()!, kind: 'doc', path }]))
     setActive(key)
@@ -108,6 +149,9 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   }
 
   if (!clients) return null
+  const folders = clients.map(c => c.docsPath).filter(Boolean)
+  const keyClient = key && clients.find(c => c.id === key.client)
+  const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
   return (
     <div className="hub">
       <nav className="tabs" aria-label="Pestañas">
@@ -158,7 +202,9 @@ function Hub({ onLogout }: { onLogout: () => void }) {
           {current
             ? <ClientView key={current.id} client={current} driver={drivers.find(d => d.id === current.vpn.driver)} status={statuses[current.id] ?? { state: 'disconnected' }}
                 onEnter={() => openDevices(current, current.devices.filter(d => d.autoOpen))} onConnect={() => connect(current)} onDisconnect={() => disconnect(current)}
-                onDevice={d => openDevices(current, [d])} onDoc={p => openDoc(current, p)} onEdit={() => setEditing(current)} onError={fail} />
+                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
+                folders={folders} onFolder={async p => { try { await api('PUT', `/clients/${current.id}/docs`, { path: p }); await load() } catch (e) { fail(e) } }}
+                onOriginal={(p, folder) => openOriginal(current, p, folder)} onPreview={p => openPreview(current, p)} onEdit={() => setEditing(current)} onError={fail} />
             : <div className="empty">
                 <h2>{clients.length ? 'Elegí un cliente' : 'Agregá tu primer cliente'}</h2>
                 <p className="muted">{clients.length ? 'Escribí parte del nombre, o la IP de un equipo, y presioná Enter.' : 'Cargá su VPN, sus equipos y su carpeta de documentos en un solo formulario.'}</p>
@@ -170,13 +216,16 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {tabs.map(t => {
         const c = clients.find(c => c.id === t.client)
         if (!c) return null
-        if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><iframe title={t.title} src={fileUrl(t.client, t.path)} /></div>
+        if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><iframe title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
         return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} />
       })}
 
-      {editing && <ClientForm client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
+      {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
       {asking && <Ask {...asking} onClose={ok => { asking.done(ok); setAsking(null) }} onError={fail} refresh={refresh} />}
+      {noHelper && <HelperDialog onClose={() => setNoHelper(false)} />}
+      {port && <PortDialog {...port} onClose={() => setPort(null)} />}
+      {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}
       {toast && <div className="toast" role="alert">{toast}</div>}
     </div>
   )

@@ -1,12 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Drivers, type Field, type Protocol, type PublicClient } from './api.ts'
+import { useState, type FormEvent } from 'react'
+import { FolderPicker, shown, startFolder } from './Folders.tsx'
+import { api, ApiError, type Drivers, type Field, type Protocol, type PublicClient } from './api.ts'
 
 const PORTS: Record<Protocol, number> = { rdp: 3389, ssh: 22, vnc: 5900, telnet: 23 }
 const KEYBOARDS = [['es-latam-qwerty', 'Español (Latinoamérica)'], ['es-es-qwerty', 'Español (España)'], ['en-us-qwerty', 'Inglés (EE. UU.)'], ['pt-br-qwerty', 'Portugués (Brasil)'], ['failsafe', 'Otro (Unicode)']]
 
 interface Row {
   key: number; id?: string; name: string; protocol: Protocol; host: string; port: string; username: string; password: string
-  domain: string; privateKey: string; keyboard: string; ignoreCert: boolean; autoOpen: boolean; x11?: boolean; hasPassword?: boolean; hasKey?: boolean
+  domain: string; privateKey: string; keyboard: string; ignoreCert: boolean; autoOpen: boolean; x11?: boolean; hasPassword?: boolean; hasKey?: boolean; hasHostKey?: boolean
+  forgetPassword?: boolean; forgetHost?: boolean
 }
 let seq = 0
 const blank = (over: Partial<Row> = {}): Row => ({
@@ -14,19 +16,20 @@ const blank = (over: Partial<Row> = {}): Row => ({
   keyboard: 'es-latam-qwerty', ignoreCert: true, autoOpen: false, x11: true, ...over, key: ++seq,
 })
 
-interface Props { client: PublicClient | null; drivers: Drivers; onClose: () => void; onSaved: (c: PublicClient) => void; onDeleted: (id: string) => void }
+interface Props { client: PublicClient | null; folders: string[]; drivers: Drivers; onClose: () => void; onSaved: (c: PublicClient) => void; onDeleted: (id: string) => void }
 
-export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Props) {
+export function ClientForm({ client, folders, drivers, onClose, onSaved, onDeleted }: Props) {
   const [name, setName] = useState(client?.name ?? '')
   const [driver, setDriver] = useState(client?.vpn.driver ?? drivers[0]?.id ?? '')
   const [config, setConfig] = useState<Record<string, string>>(client?.vpn.config ?? {})
   const [rows, setRows] = useState<Row[]>(client ? client.devices.map(d => blank({ ...d, port: String(d.port) })) : [blank({ autoOpen: true })])
   const [docsPath, setDocsPath] = useState(client?.docsPath ?? '')
-  const [folders, setFolders] = useState<string[]>([])
+  const [found, setFound] = useState('')
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [master, setMaster] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
-  useEffect(() => { api<string[]>('GET', '/folders').then(setFolders, () => {}) }, [])
 
   const fields = drivers.find(d => d.id === driver)?.fields.filter(f => !f.ask) ?? []
   const saved = driver === client?.vpn.driver ? client.vpn.saved : []
@@ -36,10 +39,13 @@ export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Pro
     e.preventDefault()
     setBusy(true); setError('')
     const values = Object.fromEntries(fields.map(f => [f.key, config[f.key] ?? f.default ?? '']))
-    const devices = rows.filter(r => r.host.trim() || r.name.trim()).map(({ key, hasPassword, hasKey, ...r }) => ({ ...r, port: Number(r.port) }))
+    const devices = rows.filter(r => r.host.trim() || r.name.trim()).map(({ key, hasPassword, hasKey, hasHostKey, ...r }) => ({ ...r, port: Number(r.port) }))
     try {
-      onSaved(await api(client ? 'PUT' : 'POST', client ? `/clients/${client.id}` : '/clients', { name, vpn: { driver, config: values }, devices, docsPath }))
-    } catch (e) { setError((e as Error).message); setBusy(false) }
+      onSaved(await api(client ? 'PUT' : 'POST', client ? `/clients/${client.id}` : '/clients', { name, vpn: { driver, config: values }, devices, docsPath, master: master || undefined }))
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 428) setMaster('')
+      setError((e as Error).message); setBusy(false)
+    }
   }
   async function remove() {
     setBusy(true)
@@ -82,12 +88,15 @@ export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Pro
                 </div>
                 <div className="line">
                   {r.protocol !== 'vnc' && <label className="wide">Usuario<input value={r.username} autoComplete="off" onChange={e => set(r.key, { username: e.target.value })} /></label>}
-                  <label className="wide">Contraseña<input type="password" value={r.password} autoComplete="new-password" placeholder={r.hasPassword ? 'Guardada' : 'Vacía = preguntar al abrir'} onChange={e => set(r.key, { password: e.target.value })} /></label>
+                  <label className="wide">Contraseña<input type="password" value={r.password} autoComplete="new-password" placeholder={r.forgetPassword ? 'Se borra al guardar' : r.hasPassword ? 'Guardada' : 'Vacía = preguntar al abrir'} onChange={e => set(r.key, { password: e.target.value })} /></label>
                   {r.protocol === 'rdp' && <label className="wide">Dominio<input value={r.domain} placeholder="Opcional" onChange={e => set(r.key, { domain: e.target.value })} /></label>}
                 </div>
                 {r.protocol === 'ssh' && <label className="check"><input type="checkbox" checked={r.x11 !== false} onChange={e => set(r.key, { x11: e.target.checked })} />
                   <span>Permitir aplicaciones gráficas (X11) <small className="muted">Desmarcalo en routers, switches o equipos muy antiguos.</small></span></label>}
-                {r.protocol === 'ssh' && <details><summary>Clave privada{r.hasKey ? ' (guardada)' : ''}</summary>
+                {r.hasPassword && <label className="check"><input type="checkbox" checked={!!r.forgetPassword} onChange={e => set(r.key, { forgetPassword: e.target.checked })} />Borrar la contraseña guardada</label>}
+                {r.hasHostKey && <label className="check"><input type="checkbox" checked={!!r.forgetHost} onChange={e => set(r.key, { forgetHost: e.target.checked })} />
+                  <span>Olvidar la identidad del servidor <small className="muted">Solo si se reinstaló o cambió sus claves.</small></span></label>}
+                {r.protocol === 'ssh' && <details><summary>Clave privada propia{r.hasKey ? ' (guardada)' : ''}</summary>
                   <textarea rows={4} aria-label="Clave privada" spellCheck={false} value={r.privateKey} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" onChange={e => set(r.key, { privateKey: e.target.value })} /></details>}
                 {r.protocol === 'rdp' && <details><summary>Opciones de RDP</summary><div className="grid">
                   <label>Teclado<select value={r.keyboard} onChange={e => set(r.key, { keyboard: e.target.value })}>{KEYBOARDS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
@@ -96,7 +105,7 @@ export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Pro
                 <div className="foot">
                   <label className="check"><input type="checkbox" checked={r.autoOpen} onChange={e => set(r.key, { autoOpen: e.target.checked })} />Abrir al entrar</label>
                   <span>
-                    <button type="button" className="link" onClick={() => setRows([...rows, blank({ ...r, id: undefined, name: '', host: '', password: r.password, privateKey: r.privateKey, hasPassword: false, hasKey: false, autoOpen: false })])}>Duplicar</button>
+                    <button type="button" className="link" onClick={() => setRows([...rows, blank({ ...r, id: undefined, name: '', host: '', password: r.password, privateKey: r.privateKey, hasPassword: false, hasKey: false, hasHostKey: false, forgetPassword: false, forgetHost: false, autoOpen: false })])}>Duplicar</button>
                     <button type="button" className="link danger" onClick={() => setRows(rows.filter(x => x.key !== r.key))}>Quitar</button>
                   </span>
                 </div>
@@ -106,11 +115,12 @@ export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Pro
 
           <fieldset>
             <legend>Documentación</legend>
-            <label>Carpeta del cliente
-              <input list="folders" value={docsPath} placeholder={folders.length ? 'Elegí o escribí una carpeta' : 'Nombre de la carpeta'} onChange={e => setDocsPath(e.target.value)} />
-              <small className="muted">Dentro de la carpeta de documentos configurada en el Hub. Admite subcarpetas: Clientes/Empresa.</small>
-            </label>
-            <datalist id="folders">{folders.map(f => <option key={f} value={f} />)}</datalist>
+            <div className="folder">
+              <span>{docsPath ? <b>{shown(docsPath)}</b> : <span className="muted">Sin carpeta asignada</span>}
+                <small className="muted">{found || 'Puede estar en el PC o en la red. Los archivos quedan donde están.'}</small></span>
+              {docsPath && <button type="button" className="link" onClick={() => { setDocsPath(''); setFound('') }}>Quitar</button>}
+              <button type="button" onClick={() => setPicking(true)}>{docsPath ? 'Cambiar…' : 'Elegir carpeta…'}</button>
+            </div>
           </fieldset>
           {client && <p>{confirming
             ? <>Se borran sus accesos y notas; los documentos no se tocan. <button type="button" className="danger" disabled={busy} onClick={remove}>Eliminar {client.name}</button> <button type="button" onClick={() => setConfirming(false)}>Conservar</button></>
@@ -118,10 +128,12 @@ export function ClientForm({ client, drivers, onClose, onSaved, onDeleted }: Pro
         </div>
         <div className="actions bar">
           {error && <p className="error" role="alert">{error}</p>}
+          {master !== null && <input className="master" type="password" autoFocus required placeholder="Contraseña maestra" aria-label="Contraseña maestra" autoComplete="off" value={master} onChange={e => setMaster(e.target.value)} />}
           <button type="button" onClick={onClose}>Cancelar</button>
           <button className="primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cliente'}</button>
         </div>
       </form>
+      {picking && <FolderPicker start={startFolder(docsPath, folders)} onClose={() => setPicking(false)} onPick={(p, s) => { setDocsPath(p); setFound(s); setPicking(false) }} />}
     </div>
   )
 }

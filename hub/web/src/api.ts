@@ -1,7 +1,7 @@
 import type { Device, Driver, VpnStatus } from '../../server/types.ts'
 export type { Driver, Field, Protocol, VpnStatus } from '../../server/types.ts'
 
-export type PublicDevice = Omit<Device, 'password' | 'privateKey'> & { hasPassword: boolean; hasKey: boolean }
+export type PublicDevice = Omit<Device, 'password' | 'privateKey' | 'hostKey'> & { hasPassword: boolean; hasKey: boolean; hasHostKey: boolean }
 export interface PublicClient {
   id: string; hue: number; name: string; notes: string; docsPath: string
   vpn: { driver: string; config: Record<string, string>; saved: string[] }

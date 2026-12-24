@@ -1,9 +1,8 @@
 #!/bin/bash
 # DISPLAY_N, SIZE: los define el Hub. Los secretos llegan en ~/cfg y pasan a memoria.
 set -euo pipefail
-umask 077
-cp -r ~/cfg /run/hub/cfg && rm -rf ~/cfg
-touch /run/hub/first
+. /x11/common.sh
+prepare
 export DISPLAY=:$DISPLAY_N XAUTHORITY=/run/hub/xauth
 xauth -q add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 

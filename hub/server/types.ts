@@ -1,5 +1,7 @@
 export type Protocol = 'rdp' | 'vnc' | 'ssh' | 'telnet'
 
+export type KeyType = 'ed25519' | 'rsa'
+
 export interface Field {
   key: string
   label: string
@@ -43,6 +45,10 @@ export interface Device {
   autoOpen: boolean
   /** SSH con aplicaciones gráficas (X11). Ausente en datos viejos = activado. */
   x11?: boolean
+  /** Identidad conocida del servidor SSH (líneas de known_hosts). */
+  hostKey?: string
+  /** Clave generada por el Hub; la privada está en `privateKey`. */
+  keyInfo?: { type: KeyType; publicKey: string; installed: boolean }
 }
 
 export interface Client {

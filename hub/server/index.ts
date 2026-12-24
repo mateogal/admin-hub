@@ -3,10 +3,14 @@ import { createServer, type IncomingMessage } from 'node:http'
 import path from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { WebSocketServer, type WebSocket } from 'ws'
+import * as assistant from './assistant.ts'
 import * as clients from './clients.ts'
 import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
 import * as gateway from './gateway.ts'
+import * as keys from './keys.ts'
+import * as launch from './launch.ts'
+import { openTunnel } from './tunnels.ts'
 import { bridge, encode, screenSize } from './guac.ts'
 import * as vault from './vault.ts'
 import { HttpError, type Client, type Device } from './types.ts'
@@ -58,27 +62,43 @@ app.post('/api/setup', async (req, res) => {
 })
 
 let attempt: Promise<unknown> = Promise.resolve()
-app.post('/api/login', async (req, res) => {
-  const p = String(req.body?.password ?? '')
-  // De a un intento por vez y con demora al fallar.
+/** Comprueba la contraseña maestra: de a un intento por vez y con demora al fallar. */
+async function master(password: unknown) {
+  const p = String(password ?? '')
   const run = attempt.then(async () => {
     const ok = await vault.unlock(p)
     if (!ok) await new Promise(r => setTimeout(r, 1000))
     return ok
   })
   attempt = run.catch(() => {})
-  if (!(await run)) throw new HttpError(401, 'Contraseña incorrecta')
+  return run
+}
+app.post('/api/login', async (req, res) => {
+  if (!(await master(req.body?.password))) throw new HttpError(401, 'Contraseña incorrecta')
   login(res)
 })
-app.post('/api/logout', (req, res) => { sessions.delete(sid(req)); res.clearCookie(COOKIE); res.json({ ok: true }) })
+app.post('/api/logout', (req, res) => { sessions.delete(sid(req)); if (!sessions.size) assistant.stop(); res.clearCookie(COOKIE); res.json({ ok: true }) })
+
+// Para el asistente local: el pase es la autorización. La cabecera impide que lo pida otra página web.
+app.post('/api/launch/:token', (req, res) => {
+  const text = req.headers['x-adminhub-asistente'] === '1' && !req.headers.origin ? launch.take(req.params.token) : null
+  if (!text) throw new HttpError(404, 'Este enlace ya se usó o venció')
+  res.type('text/plain; charset=utf-8').send(text)
+})
+// Trabajo del asistente: su clave se entrega una sola vez, dentro de un pase.
+const helperKey = (req: Request) => (req.headers.origin ? '' : String(req.headers['x-adminhub-asistente'] ?? ''))
+app.post('/api/assistant/next', (req, res) => { assistant.poll(helperKey(req), res) })
+app.post('/api/assistant/result/:id', (req, res) => { assistant.answer(helperKey(req), req.params.id, req, res) })
 
 app.use('/api', (req, _res, next) => { next(authed(req) ? undefined : new HttpError(401, 'Iniciá sesión')) })
 
 app.get('/api/drivers', async (_req, res) => { res.json(await drivers.list()) })
 app.get('/api/status', async (_req, res) => { res.json(await gateway.statuses()) })
-app.get('/api/folders', async (_req, res) => {
-  res.json((await docs.list('', '').catch(() => [])).filter(e => e.dir).map(e => e.name))
+app.get('/api/folders', async (req, res) => {
+  res.json(await docs.browse(String(req.query.path ?? '')))
 })
+app.get('/api/assistant', (_req, res) => { res.json({ connected: assistant.connected() }) })
+app.post('/api/assistant', (_req, res) => { res.json({ token: assistant.connected() ? null : assistant.start() }) })
 
 app.get('/api/clients', async (_req, res) => {
   const ds = await drivers.list()
@@ -86,14 +106,18 @@ app.get('/api/clients', async (_req, res) => {
 })
 app.post('/api/clients', async (req, res) => {
   const ds = await drivers.list()
-  const c = await vault.change(all => { const c = clients.parse(req.body, ds, all); all.push(c); return c })
+  const c = await vault.change(all => { const { client } = clients.parse(req.body, ds, all); all.push(client); return client })
   res.status(201).json(clients.publicView(c, ds))
 })
 app.put('/api/clients/:id', async (req, res) => {
   const ds = await drivers.list()
+  const confirmed = req.body?.master ? await master(req.body.master) : false
+  if (req.body?.master && !confirmed) throw new HttpError(428, 'Contraseña maestra incorrecta')
   const c = await vault.change(all => {
     const old = vault.client(req.params.id)
-    return (all[all.indexOf(old)] = clients.parse(req.body, ds, all, old))
+    const { client, sensitive } = clients.parse(req.body, ds, all, old)
+    if (sensitive && !confirmed) throw new HttpError(428, 'Este cambio envía claves guardadas a otro destino. Confirmalo con tu contraseña maestra, o volvé a escribir esas claves.')
+    return (all[all.indexOf(old)] = client)
   })
   res.json(clients.publicView(c, ds))
 })
@@ -120,23 +144,117 @@ app.get('/api/clients/:id/logs', async (req, res) => { res.json({ text: await ga
 
 app.get('/api/clients/:id/docs', async (req, res) => {
   const c = vault.client(req.params.id)
-  if (!c.docsPath) { res.json([]); return }
+  if (!c.docsPath) { res.json({ items: [], partial: false }); return }
   const q = String(req.query.q ?? '')
   res.json(q ? await docs.search(c.docsPath, q) : await docs.list(c.docsPath, String(req.query.path ?? '')))
 })
 
-// Solo se muestran dentro de la web formatos que no pueden ejecutar código; el resto se descarga.
+app.put('/api/clients/:id/docs', async (req, res) => {
+  const docsPath = docs.folder(String(req.body?.path ?? ''))
+  await vault.change(() => { vault.client(String(req.params.id)).docsPath = docsPath })
+  res.json({ docsPath })
+})
+
+app.post('/api/clients/:id/open', async (req, res) => {
+  const c = vault.client(req.params.id)
+  if (!c.docsPath) throw new HttpError(404, 'Este cliente no tiene carpeta de documentación')
+  const ruta = docs.inside(String(req.body?.path ?? ''))
+  const folder = !ruta || req.body?.folder === true || docs.executable(ruta)
+  res.json({ token: launch.create({ tipo: 'archivo', raiz: c.docsPath, ruta, carpeta: folder ? '1' : '' }), folder })
+})
+
+const deviceOf = (req: Request) => {
+  const c = vault.client(String(req.params.id))
+  const d = c.devices.find(d => d.id === req.params.device)
+  if (!d) throw new HttpError(404, 'Ese equipo no existe')
+  return { c, d }
+}
+
+/** Guarda la identidad del servidor SSH la primera vez que se lo ve. */
+async function remember(client: string, device: string, seen: string) {
+  const find = () => vault.clients().find(c => c.id === client)?.devices.find(d => d.id === device)
+  if (seen && find() && !find()!.hostKey) await vault.change(() => { const d = find(); if (d) d.hostKey ??= seen })
+}
+/** Lee la identidad mientras dura la sesión, hasta obtenerla. */
+function watchHostKey(c: Client, d: Device, read: () => Promise<string>) {
+  if (d.hostKey) return
+  let tries = 0
+  const t = setInterval(async () => {
+    const seen = await read().catch(() => '')
+    if (seen || ++tries > 60) { clearInterval(t); await remember(c.id, d.id, seen).catch(() => {}) }
+  }, 3000)
+}
+
+app.post('/api/clients/:id/devices/:device/native', async (req, res) => {
+  const { c, d } = deviceOf(req)
+  await gateway.requireConnected(c)
+  await gateway.attachHub(c)
+  const nombre = `${c.name} - ${d.name}`.replace(/[^\p{L}\p{N} ._-]/gu, ' ')
+  if (d.protocol === 'ssh' || d.protocol === 'telnet') {
+    const t = await gateway.openTerminal(c, d)
+    if (d.protocol === 'ssh') watchHostKey(c, d, t.hostKey)
+    res.json({ token: launch.create({ tipo: 'terminal', contenedor: t.container, nombre }) })
+    return
+  }
+  const login = d.protocol === 'vnc' && !!d.password
+  const port = await openTunnel(c.id, gateway.vpnHost(c), d, login)
+  res.json({
+    token: launch.create({ tipo: d.protocol, puerto: String(port), usuario: d.domain && d.username ? `${d.domain}\\${d.username}` : d.username, nombre }),
+    asksPassword: !login,
+  })
+})
+app.post('/api/clients/:id/devices/:device/port', async (req, res) => {
+  const { c, d } = deviceOf(req)
+  await gateway.requireConnected(c)
+  await gateway.attachHub(c)
+  res.json({ port: await openTunnel(c.id, gateway.vpnHost(c), d) })
+})
+app.get('/api/launches/:token', (req, res) => { res.json({ used: launch.used(req.params.token) }) })
+
+app.post('/api/clients/:id/devices/:device/key', async (req, res) => {
+  const { c, d } = deviceOf(req)
+  const { type, install, dropPassword } = req.body ?? {}
+  if (d.protocol !== 'ssh') throw new HttpError(400, 'Las claves son solo para equipos SSH')
+  if (!keys.isKeyType(type)) throw new HttpError(400, 'Tipo de clave desconocido')
+  if (install && !d.username) throw new HttpError(400, 'Primero guardá el usuario del equipo')
+  const mark = `adminhub-${d.id}`
+  const key = await keys.generate(type, mark)
+  let seen = ''
+  if (install) {
+    if (!d.password && !d.privateKey) throw new HttpError(400, 'Para instalar la clave hace falta la contraseña guardada del equipo')
+    await gateway.requireConnected(c)
+    seen = await gateway.installKey(c, d, key, mark)
+  }
+  await vault.change(() => {
+    const now = vault.client(c.id).devices.find(x => x.id === d.id)
+    if (!now) throw new HttpError(404, 'Ese equipo no existe')
+    now.privateKey = key.privateKey
+    now.keyInfo = { type, publicKey: key.publicKey, installed: !!install }
+    if (install && dropPassword) now.password = ''
+    if (seen) now.hostKey ??= seen
+  })
+  res.json({ publicKey: key.publicKey })
+})
+
+// Vista rápida: solo formatos que el navegador muestra sin guardar ni ejecutar nada. El resto se abre en su lugar.
 const TEXT = ['.txt', '.md', '.log', '.csv', '.json', '.xml', '.yml', '.yaml', '.ini', '.conf', '.cfg', '.sql', '.ps1', '.sh', '.bat', '.rsc']
 const INLINE = ['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']
 app.get('/api/clients/:id/file', async (req, res) => {
   const c = vault.client(req.params.id)
   if (!c.docsPath) throw new HttpError(404, 'Este cliente no tiene carpeta de documentación')
-  const file = await docs.resolve(c.docsPath, String(req.query.path ?? ''))
+  const file = docs.inside(String(req.query.path ?? ''))
   const ext = path.extname(file).toLowerCase()
   if (TEXT.includes(ext)) res.type('text/plain; charset=utf-8')
-  else if (!INLINE.includes(ext)) res.attachment(path.basename(file))
+  else if (INLINE.includes(ext)) res.type(ext)
+  else throw new HttpError(415, 'Este archivo solo se puede abrir en su ubicación original')
+  res.setHeader('Content-Disposition', 'inline')
   if (ext !== '.pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
-  res.sendFile(file, { dotfiles: 'allow', cacheControl: false })
+  res.setHeader('Cache-Control', 'no-store')
+  const content = await docs.read(c.docsPath, file).catch(e => { res.removeHeader('Content-Type'); throw e })
+  // Si se cierra la vista a mitad de carga, corta el envío para que el asistente siga con otra cosa.
+  res.on('close', () => { if (!content.readableEnded) content.destroy() })
+  content.on('error', () => res.destroy())
+  content.pipe(res)
 })
 app.use('/api', () => { throw new HttpError(404, 'No existe') })
 
@@ -168,7 +286,7 @@ async function openGraphical(ws: WebSocket, client: Client, device: Device, q: U
     const x = await gateway.openX11(client, device, `${w}x${h}`)
     close = x.close
     if (closed) end()
-    else bridge(ws, gateway.guacdHost(client), x.screen, q)
+    else { watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q) }
   } catch (e) {
     console.error('Consola gráfica:', (e as Error).message)
     if (!closed) { ws.send(encode('error', (e as Error).message, '512')); ws.close() }
@@ -190,7 +308,7 @@ server.on('upgrade', async (req, socket, head) => {
     await gateway.attachHub(client)
     wss.handleUpgrade(req, socket, head, ws => {
       if (gateway.usesX11(device)) void openGraphical(ws, client, device, url.searchParams)
-      else bridge(ws, gateway.guacdHost(client), device, url.searchParams)
+      else bridge(ws, gateway.vpnHost(client), device, url.searchParams)
     })
   } catch (e) { console.error('Túnel:', (e as Error).message); deny('502 Bad Gateway') }
 })

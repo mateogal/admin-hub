@@ -1,5 +1,6 @@
 # Funciones para los plugins:  . /hub/lib.sh
 RT=/run/hub
+SECRET=$RT/secret   # archivos con credenciales: se borran solos cuando el túnel está activo
 
 # cfg clave [valor_por_defecto]
 cfg() { if [ -s "$RT/cfg/$1" ]; then cat "$RT/cfg/$1"; else printf '%s' "${2:-}"; fi; }

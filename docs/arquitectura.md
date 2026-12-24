@@ -6,8 +6,12 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
       red adminhub-<A>  198.18.0.0/29          red adminhub-<B>  198.18.0.8/29
       ├─ .2 vpn-<A>  (plugin de VPN)           ├─ .2 vpn-<B>
       │    ├─ guacd-<A>  misma red que vpn     │    ├─ guacd-<B>
-      │    └─ x11 (uno por consola SSH)        │    └─ x11
+      │    └─ consola (una por sesión SSH)     │    └─ consola
       └─ .3 Hub                                └─ .3 Hub
+
+Programa del PC ── 127.0.0.1:8430-8449 ── Hub ── relay :4823 en vpn-<A> ── equipo
+Navegador ── adminhub://abrir/<pase> ── asistente ── POST /api/launch/<pase> ── Hub
+asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas del PC y de la red
 ```
 
 ## Decisiones
@@ -20,6 +24,10 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
 | El estado se lee de Docker | El `HEALTHCHECK` del plugin dice si el túnel está activo; las VPN sobreviven al reinicio del Hub |
 | Un único archivo cifrado, sin base de datos | Pocos datos; copia de seguridad trivial y nada legible en disco |
 | Consola SSH en un contenedor propio | `guacd` no soporta X11: `ssh -Y` corre sobre una pantalla virtual (Xvnc) que `guacd` muestra por VNC |
+| Asistente con enlace `adminhub://` | Un navegador no puede abrir programas ni archivos locales. El asistente es un script por sistema, que solo corre mientras se usa la web |
+| Las carpetas las lee el asistente, no el contenedor | Docker no llega a las unidades ni sesiones de red del usuario. Así se elige cualquier carpeta desde la web, sin montajes ni `.env` |
+| El enlace lleva un pase, no datos | Dura 60 segundos y sirve una vez: una web ajena no puede fabricar uno |
+| Los documentos nunca se descargan | Se abre siempre el original. La vista rápida usa `no-store` |
 | El plugin se construye en la primera conexión | Agregar una VPN es agregar una carpeta |
 
 ## Recorridos
@@ -29,6 +37,12 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
 **Consola SSH gráfica** (`gateway.openX11`): un contenedor por sesión con Xvnc, openbox, xterm y `ssh -Y`, que escucha solo en el `127.0.0.1` de la red del cliente. Se borra al cerrar la pestaña.
+
+**Programa externo** (`/native`): el Hub abre un puerto local (`tunnels.ts`) y devuelve un pase. El asistente lo canjea y abre el programa. En VNC, el Hub se autentica ante el equipo y ofrece una sesión ya abierta, una sola vez. En SSH, la terminal ejecuta `docker exec` sobre un contenedor de un solo uso; el asistente lo borra cuando se cierra la ventana, porque Docker no avisa.
+
+**Documentos** (`docs.ts`, `assistant.ts`): la web pide un pase de tipo `servicio`; el asistente lo canjea por una clave y queda en espera larga. El Hub le encarga `raices`, `listar`, `recorrer` (búsqueda, se reutiliza un minuto) o `leer`, y él responde de a uno. El contenido pasa directo al navegador. Si no hay asistente, la API responde 424 y la web lo inicia.
+
+**Clave SSH** (`/key`): se genera en memoria, `install-key.sh` la instala con la credencial actual y prueba entrar solo con la nueva. Recién ahí se guarda y se borra la contraseña.
 
 ## Código
 
@@ -40,9 +54,14 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
 | `hub/server/gateway.ts` | Redes y contenedores de cada cliente |
 | `hub/server/drivers.ts` | Lectura y construcción de plugins |
 | `hub/server/guac.ts` | Protocolo de `guacd` |
-| `hub/server/docs.ts` | Listado y búsqueda de documentos |
+| `hub/server/tunnels.ts` | Puertos locales e inicio de sesión VNC |
+| `hub/server/launch.ts` | Pases de un solo uso |
+| `hub/server/keys.ts` | Generación de claves SSH |
+| `hub/server/docs.ts` | Listado, búsqueda y explorador de carpetas |
+| `hub/server/assistant.ts` | Trabajos para el asistente |
+| `asistente/` | Asistente de Windows y Linux |
 | `hub/web/src/` | Interfaz React |
-| `drivers/_base`, `drivers/_x11` | Base de los plugins y consola SSH gráfica |
+| `drivers/_base`, `drivers/_x11` | Base de los plugins y consolas SSH |
 | `lab/` | Clientes simulados y prueba integral |
 
 ## Modelo de seguridad
@@ -50,6 +69,10 @@ Navegador ── HTTP / WebSocket ── Hub (Node, 127.0.0.1:8420) ── API d
 - Solo se atiende a `localhost` y `127.0.0.1` (cabecera `Host`) y al mismo origen. Cookie `HttpOnly` y `SameSite=Strict`.
 - Clave derivada con scrypt; datos con AES-256-GCM. La clave vive en memoria: al reiniciar hay que volver a ingresar la contraseña.
 - Los secretos se copian al contenedor como archivos y pasan a `tmpfs` al arrancar; no van en variables de entorno.
+- El contenedor VPN borra sus credenciales cuando `status` confirma el túnel.
+- Ningún secreto sale por la API. Reenviar uno guardado a otro destino responde 428 hasta recibir la contraseña maestra.
+- `POST /api/launch` no usa la sesión: exige el pase y la cabecera `X-AdminHub-Asistente`, que una web ajena no puede enviar.
+- El asistente valida todo lo que recibe, no sale de la carpeta de documentos y, en vez de ejecutar un programa, abre su carpeta.
 - El firewall del contenedor VPN rechaza lo que entra desde la red del cliente; solo el Hub llega a `guacd`.
-- Los archivos de documentación que podrían ejecutar código en el navegador (HTML, SVG) se descargan.
+- Los archivos de documentación que podrían ejecutar código en el navegador (HTML, SVG) no tienen vista rápida.
 - `ssh -Y` da al servidor acceso a la pantalla: por eso cada sesión tiene la suya.

@@ -4,9 +4,11 @@ Una web local para trabajar con todos tus clientes desde un solo lugar: conecta 
 
 - **Varias VPN a la vez**, incluso si dos clientes usan las mismas direcciones IP.
 - **Todo en el navegador**: no hace falta instalar clientes de VPN ni de escritorio remoto.
+- **O con tus programas**: Escritorio remoto, visor VNC y terminal, a través de la misma VPN.
+- **Documentos en su lugar**: se abre siempre el archivo original, sin descargar copias.
 - **SSH con aplicaciones gráficas** (X11).
 - **Alta de clientes con un formulario** y tipos de VPN ampliables con plugins.
-- **Datos cifrados** con una contraseña maestra.
+- **Claves cifradas** e inicio de sesión automático, con claves SSH que se crean e instalan solas.
 
 ## Requisitos
 
@@ -68,6 +70,30 @@ El Hub carga solo los módulos del kernel que necesitan las VPN. Si una VPN avis
 
 Con Docker Desktop, activá tu distribución en *Settings → Resources → WSL integration* y seguí el paso 3 de Linux desde su terminal. La web se abre igual desde Windows.
 
+### Asistente para programas y documentos
+
+Un navegador no puede abrir programas del PC. Para ver tus carpetas, abrir los documentos originales y usar **En el PC**, instalá el asistente una sola vez, desde la carpeta del proyecto y sin permisos de administrador.
+
+Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File asistente\instalar.ps1
+```
+
+Linux (necesita `curl` y `xdg-utils`):
+
+```bash
+bash asistente/instalar.sh
+```
+
+La primera vez, el navegador pregunta si puede abrir el asistente: aceptá y marcá *Permitir siempre*. Si movés la carpeta del proyecto, instalalo de nuevo. Para quitarlo, agregá `-Desinstalar` (Windows) o `--desinstalar` (Linux).
+
+| | Windows | Linux |
+|---|---|---|
+| RDP | Escritorio remoto, ya incluido | Remmina o FreeRDP |
+| VNC | TightVNC, TigerVNC, RealVNC o UltraVNC | TigerVNC o Remmina |
+| SSH y Telnet | Windows Terminal o consola | Tu terminal |
+
 ## Configuración
 
 Es opcional. Copiá `.env.example` como `.env`, editalo y volvé a ejecutar `docker compose up -d`.
@@ -75,30 +101,8 @@ Es opcional. Copiá `.env.example` como `.env`, editalo y volvé a ejecutar `doc
 | Variable | Para qué | Por defecto |
 |---|---|---|
 | `HUB_PORT` | Puerto local de la web | `8420` |
-| `DOCS_DIR` | Carpeta raíz de la documentación, por ejemplo `C:/Documentacion` o `/srv/documentacion` | `./documentos` |
-
-### Documentación en una carpeta de red (SMB)
-
-Creá `docker-compose.override.yml`. Este ejemplo todavía no se probó con un servidor real:
-
-```yaml
-services:
-  hub:
-    volumes: !override
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./data:/data
-      - ./drivers:/drivers:ro
-      - documentos:/docs:ro
-volumes:
-  documentos:
-    driver: local
-    driver_opts:
-      type: cifs
-      device: "//servidor/documentos"
-      o: "ro,username=${SMB_USER},password=${SMB_PASSWORD},vers=3.0"
-```
-
-`SMB_USER` y `SMB_PASSWORD` van en `.env`, en texto plano: usá una cuenta de solo lectura.
+| `NATIVE_PORTS` | Puertos locales para programas externos | `8430-8449` |
+| `VNC_VIEWER` | Ruta del visor VNC, si el asistente no lo encuentra | |
 
 ## Guía de uso
 
@@ -111,9 +115,9 @@ Creá la contraseña maestra (10 caracteres o más). Cifra todos los datos y **n
 Tocá **Nuevo cliente** y completá:
 
 1. **VPN**: elegí el tipo y sus datos. *Sin VPN* sirve para equipos accesibles directamente.
-2. **Equipos**: tipo, nombre, IP y credenciales. Si dejás la contraseña vacía, se pregunta al abrir. **Duplicar** copia un equipo con sus credenciales.
+2. **Equipos**: tipo, nombre, IP y credenciales. Si dejás la contraseña vacía, se pregunta al abrir. **Duplicar** copia un equipo sin sus claves guardadas.
 3. **Abrir al entrar**: marcá los equipos que usás siempre.
-4. **Documentación**: la subcarpeta del cliente dentro de `DOCS_DIR`.
+4. **Documentación**: **Elegir carpeta** explora tus discos, unidades de red y el escritorio. También podés pegar una ruta como `\\servidor\clientes\Empresa`. Queda guardada, y el próximo cliente empieza a buscar en el mismo lugar.
 
 La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 
@@ -123,13 +127,38 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 |---|---|
 | Buscar un cliente, equipo o IP | `Ctrl+K`, escribir y Enter |
 | Conectar y abrir lo habitual | **Entrar**, o doble clic en el cliente |
-| Abrir un equipo | Clic en el equipo; si hace falta, conecta la VPN |
+| Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
+| Abrirlo con un programa del PC | **En el PC**, al lado del equipo |
+| Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |
-| Ver documentos | Clic en el archivo. PDF, imágenes y texto se ven en la web; el resto se descarga |
+| Abrir un documento | Clic en el archivo: abre el original con su programa |
+| Mirarlo sin salir de la web | **Vista rápida** (PDF, imágenes y texto) |
+| Ir a la carpeta | **Abrir en el PC** |
+| Elegir otra carpeta | **Cambiar carpeta**, en la ficha del cliente |
 
 **Bloquear** cierra la sesión web, pero no desconecta las VPN.
+
+### Inicio de sesión automático
+
+Guardá las claves en el formulario del cliente y no se vuelven a pedir:
+
+| Acceso | En la web | En el PC |
+|---|---|---|
+| VPN | Automático | Automático |
+| SSH | Automático | Automático |
+| VNC | Automático | Automático |
+| RDP | Automático | Escritorio remoto pide la contraseña: no hay forma de dársela sin exponerla |
+| Telnet | Automático | Pide usuario y contraseña |
+
+Los programas del PC nunca reciben una clave guardada. En VNC y SSH, el Hub inicia la sesión por ellos.
+
+### Claves SSH
+
+En el equipo, `⋯` → **Crear clave SSH**. El Hub genera una clave exclusiva, la instala en el servidor, comprueba que funcione y recién entonces borra la contraseña guardada. Usá **Ed25519**; **RSA 4096** es para servidores antiguos.
+
+La instalación automática funciona en servidores con `~/.ssh/authorized_keys` (Linux y similares). En otros equipos, creala sin instalar y copiá la clave pública a mano.
 
 ### Aplicaciones gráficas por SSH
 
@@ -165,6 +194,10 @@ En Fortinet SSL, marcá **Pide código de doble factor**. El código se pide en 
 |---|---|
 | "El Hub no responde" | Que Docker esté encendido y `docker compose ps` muestre `healthy` |
 | El puerto 8420 está ocupado | Cambiá `HUB_PORT` en `.env` |
+| **En el PC** no abre nada | Que el asistente esté instalado y que hayas aceptado el aviso del navegador |
+| No aparece una carpeta de red | Abrila antes en el explorador de archivos, para que el sistema tenga la sesión iniciada, o pegá su ruta completa |
+| "Hay que iniciar el asistente" | Tocá **Iniciarlo** y aceptá el aviso del navegador |
+| SSH avisa que cambió la identidad | Verificá con el cliente que el servidor se haya reinstalado. Si es así, **Editar** → *Olvidar la identidad del servidor* |
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |
@@ -174,7 +207,14 @@ En Fortinet SSL, marcá **Pide código de doble factor**. El código se pide en 
 
 - El Hub controla Docker, lo que equivale a ser administrador del equipo. Solo escucha en `127.0.0.1`: **no lo publiques en la red**.
 - Credenciales, clientes y notas se guardan cifrados en `data/vault.json`. Esa carpeta, `documentos` y `.env` están excluidos de Git.
-- SSH acepta la huella de cada servidor sin verificarla contra conexiones anteriores.
+- **Las claves guardadas no se pueden ver ni exportar**: ni la web, ni la API, ni los registros las devuelven. Solo se pueden reemplazar o borrar.
+- Cambiar el destino de una clave guardada exige la contraseña maestra, para que nadie la desvíe a otro servidor.
+- Las claves se borran del contenedor de la VPN apenas conecta. Las claves SSH pasan a un agente, que firma pero no las entrega.
+- SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
+- Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. El asistente termina al bloquear o tras 30 minutos sin uso.
+- Mientras usás **En el PC** o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
+
+**Límite**: para iniciar sesión sola, la clave tiene que descifrarse en la memoria del Hub mientras está desbloqueado. Quien ya sea administrador de tu PC en ese momento (o un virus con ese permiso) podría extraerla; ningún programa puede impedirlo. Con el Hub bloqueado por reinicio, solo queda el archivo cifrado. Usá una contraseña maestra larga y cifrá el disco con BitLocker o LUKS.
 
 ## Desarrollo
 

@@ -50,7 +50,7 @@ set -euo pipefail
 | `add_routes interfaz "redes"` | Agrega rutas; vacío envía todo por la VPN |
 | `set_dns "ip dominio"` | Configura el DNS |
 
-- Los archivos temporales con secretos van en `$RT` (memoria).
+- Los archivos temporales con secretos van en `$SECRET` (memoria). Esa carpeta y la configuración se borran cuando `status` da 0: leé antes todo lo que necesites, y no las uses para reconectar.
 - Usá `|| true` en los comandos que pueden fallar sin que importe: `set -e` termina el script.
 - No reemplaces `/etc/resolv.conf`: escribilo con `set_dns`, porque lo comparte `guacd`.
 

@@ -1,20 +1,15 @@
 #!/bin/bash
-C=/run/hub/cfg
-get() { cat "$C/$1" 2>/dev/null; }
+. /x11/common.sh
 host=$(get host); user=$(get username)
-while :; do
-  [ -n "$user" ] || read -rp "Usuario para $host: " user
-  args=(-Y -p "$(get port)" -l "$user"
-    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/run/hub/known_hosts
-    -o ServerAliveInterval=30 -o ConnectTimeout=15
-    # Servidores antiguos: se agregan al final, solo se usan si no hay nada mejor.
-    -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa
-    -o KexAlgorithms=+diffie-hellman-group14-sha1)
-  [ -s "$C/key" ] && args+=(-i "$C/key" -o IdentitiesOnly=yes)
-  [ -s "$C/password" ] && export SSH_ASKPASS=/x11/askpass.sh SSH_ASKPASS_REQUIRE=force
-  ssh "${args[@]}" -- "$host"
-  # 255 = falló la conexión; cualquier otro código es el cierre normal de la sesión.
-  [ $? -eq 255 ] || exit 0
-  echo; read -rp "Se cortó la conexión. Enter para reintentar… " _ || exit 0
-  touch /run/hub/first
-done
+if [ "$(get protocol)" = telnet ]; then rm -rf "$C"; exec telnet "$host" "$(get port)"; fi
+[ -n "$user" ] || read -rp "Usuario para $host: " user
+ssh_options
+if [ -s "$C/password" ]; then export SSH_ASKPASS=/x11/askpass.sh SSH_ASKPASS_REQUIRE=force; fi
+load_key key
+[ -z "${DISPLAY:-}" ] || OPTS+=(-Y)
+ssh "${OPTS[@]}" -l "$user" -o PermitLocalCommand=yes -o LocalCommand="rm -rf $C" -- "$host"
+code=$?
+rm -rf "$C"
+[ -z "${SSH_AGENT_PID:-}" ] || kill "$SSH_AGENT_PID" 2>/dev/null
+# 255 = falló la conexión; cualquier otro código es el cierre normal de la sesión.
+if [ $code -eq 255 ]; then echo; read -rp "Se cortó la conexión. Enter para cerrar… " _; fi

@@ -7,6 +7,9 @@ Web local que conecta las VPN de cada cliente, abre RDP/VNC/SSH en el navegador 
 - Web y multiplataforma (Windows y Linux con Docker). Nada que dependa del sistema anfitrión.
 - Rápido de usar: entrar a un cliente en 3 clics o menos.
 - Varias VPN a la vez sin conflictos. Un tipo nuevo de VPN se agrega solo con una carpeta en `drivers/`.
+- Los documentos nunca se descargan ni se copian: se abre el original con el asistente.
+- Lo que el usuario configura por cliente se elige en la web, no en `.env`. `docsPath` es la ruta completa; las relativas a `DOCS_DIR` son de versiones anteriores y deben seguir abriendo.
+- Las claves guardadas se usan, pero no se pueden recuperar por ningún medio.
 - Textos de la interfaz, comentarios y documentación en español rioplatense (vos).
 
 ## Comandos
@@ -31,6 +34,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 ## Reglas de seguridad
 
 - No leas, muestres ni subas `data/`, `documentos/` ni `.env`: son datos reales de clientes. Para probar, usá el laboratorio.
+- Ningún secreto va al asistente ni a los programas externos. Reenviar uno a otro destino exige la contraseña maestra (`clients.parse` → `sensitive`).
 - Ningún secreto va al navegador (`clients.publicView`), a variables de entorno ni a los registros.
 - El Hub escucha solo en `127.0.0.1`. No cambies eso ni las verificaciones de `Host` y `Origin`.
 - Los datos guardados deben seguir abriéndose: los campos nuevos son opcionales y tienen un valor por defecto.
@@ -39,5 +43,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 
 - PPP (Fortinet y L2TP) necesita `ppp_async`, que Linux no autocarga desde contenedores: va en `modules` de `driver.json`.
 - El Hub se identifica por el nombre de host de su contenedor. No definas `hostname` ni `container_name` sin revisar `gateway.ts`.
+- `asistente/*.ps1` corre en PowerShell 5.1: guardalo en UTF-8 con BOM. Los cambios de protocolo van en los dos asistentes.
+- Si se cierra una terminal con `docker exec`, el proceso sigue en el contenedor: lo cierra el asistente.
 - El laboratorio usa el prefijo `adminhublab` y la red 198.19.0.0/16 para no mezclarse con el Hub real.
 - En pruebas automáticas de navegador, mové el mouse antes de hacer clic en una sesión remota.

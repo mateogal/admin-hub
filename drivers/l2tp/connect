@@ -21,9 +21,10 @@ conn l2tp
   keyingtries=3
   auto=add
 C
-echo ": PSK 0s$(cfg psk | base64 -w0)" > /etc/ipsec.secrets
+echo ": PSK 0s$(cfg psk | base64 -w0)" > $SECRET/ipsec.secrets
+ln -sf $SECRET/ipsec.secrets /etc/ipsec.secrets
 
-cat > $RT/ppp.opt <<C
+cat > $SECRET/ppp.opt <<C
 ipcp-accept-local
 ipcp-accept-remote
 refuse-eap
@@ -43,7 +44,7 @@ C
 cat > $RT/xl2tpd.conf <<C
 [lac hub]
 lns = $server
-pppoptfile = $RT/ppp.opt
+pppoptfile = $SECRET/ppp.opt
 length bit = yes
 redial = no
 C
