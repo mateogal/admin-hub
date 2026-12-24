@@ -173,6 +173,25 @@ case $(dato tipo) in
     # Una carpeta se abre; si en realidad es un archivo, se abre la carpeta que lo contiene.
     if [ -n "$(dato carpeta)" ] && [ ! -d "$ruta" ]; then ruta=$(dirname -- "$ruta"); fi
     if [ -n "${SIMULAR:-}" ]; then echo "ORIGINAL $ruta"; else abrir xdg-open "$ruta"; fi ;;
+  navegador)
+    cliente=$(dato cliente); url=$(dato url)
+    [[ $cliente =~ ^[0-9a-f]{10}$ && $puerto =~ ^[0-9]{4,5}$ && $url =~ ^(https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?/)?$ ]] || problema 'Respuesta inesperada del Hub.'
+    navegador=''
+    for n in microsoft-edge google-chrome brave-browser chromium chromium-browser firefox; do
+      navegador=$(command -v $n) && break
+    done
+    [ -n "$navegador" ] || problema 'Instalá Chrome, Chromium, Edge o Firefox para navegar por la VPN.'
+    # Un perfil por cliente: cada ventana sale por su VPN y no mezcla sesiones. Los programas snap solo escriben en su carpeta.
+    base=${XDG_DATA_HOME:-$HOME/.local/share}/adminhub
+    [[ $navegador != /snap/* ]] || base=$HOME/snap/${n%-browser}/common/adminhub
+    perfil=$base/navegador/$n-$cliente
+    mkdir -p -m 700 "$perfil"
+    if [ $n = firefox ]; then
+      printf 'user_pref("network.proxy.%s", %s);\n' type 1 socks '"127.0.0.1"' socks_port "$puerto" socks_version 5 socks_remote_dns true > "$perfil/user.js"
+      abrir "$navegador" --no-remote --profile "$perfil" "${url:-about:blank}"
+    else
+      abrir "$navegador" "--user-data-dir=$perfil" "--proxy-server=socks5://127.0.0.1:$puerto" --no-first-run --no-default-browser-check --disable-sync --new-window "${url:-about:blank}"
+    fi ;;
   servicio) servicio "$(dato clave)" ;;
   *) problema 'Actualizá el asistente: no conozco esa acción.' ;;
 esac

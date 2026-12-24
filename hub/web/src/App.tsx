@@ -3,7 +3,7 @@ import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, ty
 import { ClientForm } from './ClientForm.tsx'
 import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
-import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog } from './Native.tsx'
+import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
 import { Session } from './Session.tsx'
 import { Action, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
@@ -48,6 +48,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
   const [lost, setLost] = useState(false)
   const [noHelper, setNoHelper] = useState(false)
   const [port, setPort] = useState<{ client: PublicClient; device: PublicDevice; port: number } | null>(null)
+  const [proxy, setProxy] = useState<{ client: PublicClient; port: number } | null>(null)
   const [key, setKey] = useState<{ client: string; device: string } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -112,6 +113,14 @@ function Hub({ onLogout }: { onLogout: () => void }) {
     } catch (e) { fail(e) }
   }, [connectAndWait, viaHelper, fail])
 
+  /** Navegador del PC con salida por la VPN, para escribir cualquier dirección del cliente. */
+  const openBrowser = useCallback(async (c: PublicClient) => {
+    try { const r = await api('POST', `/clients/${c.id}/browser`, {}); setToast(`Abriendo el navegador en la red de ${c.name}…`); await viaHelper(r.token) } catch (e) { fail(e) }
+  }, [viaHelper, fail])
+  const showProxy = useCallback(async (c: PublicClient) => {
+    try { setProxy({ client: c, port: (await api<{ port: number }>('POST', `/clients/${c.id}/browser`, {})).port }) } catch (e) { fail(e) }
+  }, [fail])
+
   const openPort = useCallback(async (c: PublicClient, d: PublicDevice) => {
     try { if (await connectAndWait(c)) setPort({ client: c, device: d, port: (await api<{ port: number }>('POST', `/clients/${c.id}/devices/${d.id}/port`, {})).port }) } catch (e) { fail(e) }
   }, [connectAndWait, fail])
@@ -132,10 +141,13 @@ function Hub({ onLogout }: { onLogout: () => void }) {
 
   const openDevices = useCallback(async (c: PublicClient, devices: PublicDevice[]) => {
     if (!(await connect(c)) || !devices.length) return
-    const added = devices.map(d => ({ key: `s:${c.id}:${d.id}`, client: c.id, title: d.name, kind: 'session' as const, device: d.id }))
+    const pages = devices.filter(d => d.protocol === 'web'), screens = devices.filter(d => d.protocol !== 'web')
+    const added = screens.map(d => ({ key: `s:${c.id}:${d.id}`, client: c.id, title: d.name, kind: 'session' as const, device: d.id }))
     setTabs(t => [...t, ...added.filter(a => !t.some(x => x.key === a.key))])
-    setActive(added[0].key)
-  }, [connect])
+    if (added.length) setActive(added[0].key)
+    // El asistente abre de a una: cada página espera a la anterior.
+    for (const d of pages) await openNative(c, d)
+  }, [connect, openNative])
 
   const openPreview = useCallback((c: PublicClient, path: string) => {
     const key = `d:${c.id}:${path}`
@@ -212,7 +224,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
           {current
             ? <ClientView key={current.id} client={current} driver={drivers.find(d => d.id === current.vpn.driver)} status={statuses[current.id] ?? { state: 'disconnected' }}
                 onEnter={() => openDevices(current, current.devices.filter(d => d.autoOpen))} onConnect={() => connect(current)} onDisconnect={() => disconnect(current)}
-                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
+                onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onProxy={() => showProxy(current)} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
                 folders={folders} onFolder={async p => { try { await api('PUT', `/clients/${current.id}/docs`, { path: p }); await load() } catch (e) { fail(e) } }}
                 onOriginal={(p, folder) => openOriginal(current, p, folder)} onPreview={p => openPreview(current, p)} onEdit={() => setEditing(current)} onError={fail} />
             : <div className="empty">
@@ -234,6 +246,7 @@ function Hub({ onLogout }: { onLogout: () => void }) {
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
       {asking && <Ask {...asking} onClose={ok => { asking.done(ok); setAsking(null) }} onError={fail} refresh={refresh} />}
       {noHelper && <HelperDialog onClose={() => setNoHelper(false)} />}
+      {proxy && <ProxyDialog {...proxy} onClose={() => setProxy(null)} />}
       {port && <PortDialog {...port} onClose={() => setPort(null)} />}
       {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}
       {lost && <div className="lost" role="status"><Spinner />Sin conexión con el Hub. Reintentando…</div>}

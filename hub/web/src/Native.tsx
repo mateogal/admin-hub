@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Action } from './ui.tsx'
 import { api, type PublicClient, type PublicDevice } from './api.ts'
 
-const NATIVE: Record<string, string> = { rdp: 'Escritorio remoto', vnc: 'Visor VNC', ssh: 'Terminal', telnet: 'Terminal' }
+const NATIVE: Record<string, string> = { rdp: 'Escritorio remoto', vnc: 'Visor VNC', ssh: 'Terminal', telnet: 'Terminal', web: 'el navegador' }
 export const nativeName = (d: PublicDevice) => NATIVE[d.protocol]
 
 /** Llama al asistente local. Devuelve false si nadie canjeó el pase: no está instalado. */
@@ -44,6 +44,18 @@ export function PortDialog({ client, device, port, onClose }: { client: PublicCl
       <p>Usá esta dirección en cualquier programa, como MobaXterm, WinSCP o PuTTY:</p>
       <pre className="command">127.0.0.1:{port}</pre>
       <p className="muted">{device.username && <>Usuario: {device.username}. </>}La contraseña se escribe en ese programa. El puerto se cierra al desconectar la VPN o tras 10 minutos sin uso.</p>
+      <div className="actions"><button onClick={() => navigator.clipboard.writeText(`127.0.0.1:${port}`).catch(() => {})}>Copiar</button><button className="primary" autoFocus onClick={onClose}>Listo</button></div>
+    </div></div>
+  )
+}
+
+export function ProxyDialog({ client, port, onClose }: { client: PublicClient; port: number; onClose: () => void }) {
+  return (
+    <div className="veil"><div className="dialog small wide" role="dialog" aria-modal="true" aria-label="Proxy local">
+      <h2>Proxy de {client.name}</h2>
+      <p>En un programa que admita proxy, como Firefox, PuTTY o WinSCP, elegí <b>SOCKS5</b> con esta dirección. Después usá las IP del cliente como siempre:</p>
+      <pre className="command">127.0.0.1:{port}</pre>
+      <p className="muted">Sin usuario ni contraseña. Funciona mientras la VPN esté conectada.</p>
       <div className="actions"><button onClick={() => navigator.clipboard.writeText(`127.0.0.1:${port}`).catch(() => {})}>Copiar</button><button className="primary" autoFocus onClick={onClose}>Listo</button></div>
     </div></div>
   )

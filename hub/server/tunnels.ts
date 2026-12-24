@@ -116,6 +116,70 @@ export async function openTunnel(client: string, relay: string, d: Device, login
   return port
 }
 
+/** Lee el pedido SOCKS5 (solo CONNECT, por nombre o IPv4) y devuelve el destino. */
+async function socksTarget(local: Socket) {
+  const r = new Reader(local)
+  const [version, methods] = await r.read(2)
+  if (version !== 5) throw new Error('no es SOCKS5')
+  await r.read(methods)
+  local.write(Buffer.from([5, 0]))
+  const [, command, , type] = await r.read(4)
+  const host = type === 1 ? [...await r.read(4)].join('.') : type === 3 ? (await r.read((await r.read(1))[0])).toString('latin1') : ''
+  if (command !== 1 || !/^[A-Za-z0-9._-]+$/.test(host)) {
+    local.end(Buffer.from([5, command !== 1 ? 7 : 8, 0, 1, 0, 0, 0, 0, 0, 0]))
+    throw new Error('pedido no admitido')
+  }
+  const port = (await r.read(2)).readUInt16BE()
+  r.release()
+  return `${host} ${port}\n`
+}
+
+const proxies = new Map<string, number>()
+/**
+ * Proxy SOCKS5 en 127.0.0.1 que sale por la VPN del cliente, para usar el navegador del PC. Queda abierto
+ * mientras dure la VPN. Cada cliente recibe siempre el mismo puerto si está libre: un navegador ya abierto lo conserva.
+ */
+export async function openProxy(client: string, relay: string, net: number): Promise<number> {
+  const known = proxies.get(client)
+  if (known && open.get(known)?.client === client) return known
+  const count = last - first + 1
+  let port = 0
+  for (let i = 0; i < count && !port; i++) { const p = last - ((net + i) % count); if (!open.has(p)) port = p }
+  if (!port) throw new HttpError(409, 'No quedan puertos locales libres: cerrá alguna sesión externa')
+  const sockets = new Set<Socket>()
+  const server = createServer({ pauseOnConnect: true }, local => {
+    let remote: Socket | undefined
+    const track = (s: Socket) => {
+      sockets.add(s)
+      s.setNoDelay(true)
+      s.on('error', () => {})
+      s.on('close', () => { sockets.delete(s); local.destroy(); remote?.destroy() })
+    }
+    track(local)
+    const slow = setTimeout(() => local.destroy(), 15_000)
+    socksTarget(local).then(target => {
+      if (local.destroyed) return
+      remote = connect({ host: relay, port: 4823 })
+      track(remote)
+      remote.once('connect', () => {
+        remote!.write(target)
+        local.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
+        local.pipe(remote!); remote!.pipe(local)
+      })
+    }, () => { local.end() }).finally(() => clearTimeout(slow))
+  })
+  const close = () => {
+    if (open.get(port)?.server === server) open.delete(port)
+    server.close()
+    for (const s of sockets) s.destroy()
+  }
+  open.set(port, { client, server, sockets, close })
+  proxies.set(client, port)
+  await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(port, '0.0.0.0', ok) })
+    .catch(e => { close(); throw e })
+  return port
+}
+
 export function closeTunnels(client: string) {
   for (const t of [...open.values()]) if (t.client === client) t.close()
 }

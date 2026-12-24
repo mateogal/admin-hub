@@ -15,6 +15,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
 - Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
 - Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): repositorio, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
+- Navegador por la VPN: Edge real con la orden del asistente, HTTPS a la misma IP en dos clientes a la vez. En Linux se verificó solo la orden que arma para Chrome y Firefox.
 - Comprobación de equipos: responde, puerto cerrado, fuera de las redes de la VPN, sin respuesta y nombre inexistente.
 - Alta, edición y borrado de clientes; documentos; notas; reinicio del Hub.
 
@@ -36,7 +37,6 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Fortinet IPsec: IPsec sobre TCP, `network-id`, EAP-TTLS y certificados de usuario.
 - Fortinet con inicio de sesión por navegador (SAML).
 - Transferencia de archivos en RDP y SSH.
-- Consolas web de los clientes (routers, iLO, etc.) a través de su VPN.
 - Reconexión automática de una VPN caída.
 - Verificar la identidad del servidor también en la terminal SSH clásica.
 - Inicio de sesión de Telnet en la terminal del PC.

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { MAX_NETS } from './gateway.ts'
 import { HttpError, type Client, type Device, type Driver, type Protocol } from './types.ts'
 
-const PORTS: Record<Protocol, number> = { rdp: 3389, vnc: 5900, ssh: 22, telnet: 23 }
+const PORTS: Record<Protocol, number> = { rdp: 3389, vnc: 5900, ssh: 22, telnet: 23, web: 443 }
 const newId = () => randomBytes(5).toString('hex')
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n').slice(0, max) : '')
 
@@ -40,7 +40,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
     if (!Object.hasOwn(PORTS, protocol)) throw new HttpError(400, 'Protocolo de equipo desconocido')
     const host = str(d.host, 255).trim()
     if (!host) throw new HttpError(400, 'Hay un equipo sin dirección')
-    const port = Number(d.port) || PORTS[protocol]
+    const port = Number(d.port) || (protocol === 'web' && d.https === false ? 80 : PORTS[protocol])
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new HttpError(400, `Puerto inválido en ${host}`)
     const moved = !!prev && (prev.host !== host || prev.port !== port || prev.protocol !== protocol)
     const looser = !!prev && ((d.ignoreCert !== false && !prev.ignoreCert) || (d.forgetHost === true && !!prev.hostKey))
@@ -54,6 +54,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
       hostKey: moved || vpnChanged || d.forgetHost === true ? undefined : prev?.hostKey,
       keyboard: typeof d.keyboard === 'string' && /^[a-z-]{2,30}$/.test(d.keyboard) ? d.keyboard : 'es-latam-qwerty',
       ignoreCert: d.ignoreCert !== false, autoOpen: d.autoOpen === true, x11: d.x11 !== false,
+      ...(protocol === 'web' && { https: d.https !== false }),
     }
   })
 

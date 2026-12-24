@@ -273,6 +273,19 @@ switch ($d.tipo) {
     if ($Simular) { Write-Output "ORIGINAL $ruta"; return }
     try { Invoke-Item -LiteralPath $ruta } catch { Start-Process rundll32.exe -ArgumentList "shell32.dll,OpenAs_RunDLL $ruta" }
   }
+  'navegador' {
+    if ($d.cliente -notmatch '^[0-9a-f]{10}$' -or $d.puerto -notmatch '^\d{4,5}$' -or $d.url -notmatch '^(https?://[A-Za-z0-9._-]+(:\d{1,5})?/)?$') { Show-Problem 'Respuesta inesperada del Hub.' }
+    # El predeterminado, si permite elegir la salida por ventana (los basados en Chromium). Si no, Edge o Chrome.
+    $id = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId
+    $rutas = @('Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe', 'BraveSoftware\Brave-Browser\Application\brave.exe')
+    if ($id -like 'Chrome*') { $rutas = @($rutas[1]) + $rutas } elseif ($id -like 'Brave*') { $rutas = @($rutas[2]) + $rutas }
+    $navegador = Find-Program @(foreach ($r in $rutas) { foreach ($b in $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) { if ($b) { "$b\$r" } } })
+    if (-not $navegador) { Show-Problem 'Instalá Edge, Chrome o Brave para navegar por la VPN.' }
+    # Un perfil por cliente: cada ventana sale por su VPN y no mezcla sesiones con las de otro ni con tu navegación.
+    $perfil = Join-Path $env:LOCALAPPDATA "AdminHub\navegador\$($d.cliente)"
+    $pagina = if ($d.url) { $d.url } else { 'about:blank' }
+    Open-Program $navegador "--user-data-dir=`"$perfil`" --proxy-server=socks5://127.0.0.1:$($d.puerto) --no-first-run --no-default-browser-check --disable-sync --new-window $pagina"
+  }
   'servicio' {
     # Las instalaciones anteriores mostraban una ventana: se corrige el registro, solo si apunta a este mismo archivo.
     try {

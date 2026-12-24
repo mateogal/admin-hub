@@ -43,6 +43,7 @@ class Parser {
 function settings(d: Device, timezone: string): Record<string, string> {
   const common = { hostname: d.host, port: String(d.port), username: d.username, password: d.password }
   switch (d.protocol) {
+    case 'web': throw new Error('Las páginas web se abren en el navegador')
     case 'rdp': return {
       ...common, domain: d.domain, security: 'any', 'ignore-cert': String(d.ignoreCert), 'resize-method': 'display-update',
       'server-layout': d.keyboard, 'client-name': 'AdminHub', timezone, 'enable-font-smoothing': 'true', 'enable-theming': 'true',

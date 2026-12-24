@@ -10,7 +10,7 @@ import * as drivers from './drivers.ts'
 import * as gateway from './gateway.ts'
 import * as keys from './keys.ts'
 import * as launch from './launch.ts'
-import { openTunnel } from './tunnels.ts'
+import { openProxy, openTunnel } from './tunnels.ts'
 import { bridge, encode, screenSize } from './guac.ts'
 import * as updates from './updates.ts'
 import * as vault from './vault.ts'
@@ -190,8 +190,20 @@ function watchHostKey(c: Client, d: Device, read: () => Promise<string>) {
   }, 3000)
 }
 
+/** Abre el navegador del PC con salida por la VPN del cliente. */
+async function browserPass(c: Client, d?: Device) {
+  await gateway.requireConnected(c)
+  await gateway.attachHub(c)
+  const port = await openProxy(c.id, gateway.vpnHost(c), c.net)
+  const secure = d?.https !== false
+  const url = d ? `${secure ? 'https' : 'http'}://${d.host}${d.port === (secure ? 443 : 80) ? '' : `:${d.port}`}/` : ''
+  return { port, token: launch.create({ tipo: 'navegador', puerto: String(port), cliente: c.id, url }) }
+}
+app.post('/api/clients/:id/browser', async (req, res) => { res.json(await browserPass(vault.client(req.params.id))) })
+
 app.post('/api/clients/:id/devices/:device/native', async (req, res) => {
   const { c, d } = deviceOf(req)
+  if (d.protocol === 'web') { res.json(await browserPass(c, d)); return }
   await gateway.requireConnected(c)
   await gateway.attachHub(c)
   const nombre = `${c.name} - ${d.name}`.replace(/[^\p{L}\p{N} ._-]/gu, ' ')
@@ -309,7 +321,7 @@ server.on('upgrade', async (req, socket, head) => {
     if (!localHost(req) || !req.headers.origin || !sameOrigin(req) || !authed(req)) return deny('403 Forbidden')
     const client = vault.client(url.searchParams.get('client') ?? '')
     const device = client.devices.find(d => d.id === url.searchParams.get('device'))
-    if (!device) return deny('404 Not Found')
+    if (!device || device.protocol === 'web') return deny('404 Not Found')
     await gateway.attachHub(client)
     wss.handleUpgrade(req, socket, head, ws => {
       if (gateway.usesX11(device)) void openGraphical(ws, client, device, url.searchParams)

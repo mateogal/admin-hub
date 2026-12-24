@@ -10,6 +10,10 @@ exec xterm -u8 -fa Monospace -fs 26 -geometry 34x9+80+80 -T '$NAME' -e bash -c '
 X
 chmod +x /home/tecnico/.xsession; chown tecnico: /home/tecnico/.xsession
 /usr/sbin/sshd
+mkdir -p /srv/web; echo "<title>$NAME</title><h1>Panel de $NAME</h1>$(printf '%0500d' 0 | sed 's/.*/<!--&-->/')" > /srv/web/index.html
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=panel -keyout /srv/k.pem -out /srv/c.pem 2>/dev/null
+python3 -m http.server 80 -d /srv/web >/dev/null 2>&1 &
+python3 -c "import http.server as h,ssl,functools as f;s=h.ThreadingHTTPServer(('',443),f.partial(h.SimpleHTTPRequestHandler,directory='/srv/web'));c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain('/srv/c.pem','/srv/k.pem');s.socket=c.wrap_socket(s.socket,server_side=True);s.serve_forever()" >/dev/null 2>&1 &
 /usr/sbin/xrdp-sesman; /usr/sbin/xrdp
 su tecnico -c 'mkdir -p ~/.vnc; echo labvnc12 | tigervncpasswd -f > ~/.vnc/p; chmod 600 ~/.vnc/p
   Xvnc :5 -rfbport 5900 -localhost=0 -geometry 1100x700 -rfbauth ~/.vnc/p >/tmp/vnc.log 2>&1 &

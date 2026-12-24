@@ -12,11 +12,11 @@ const VIEWABLE = /\.(pdf|png|jpe?g|gif|webp|bmp|txt|md|log|csv|json|xml|ya?ml|in
 interface Props {
   client: PublicClient; folders: string[]; driver?: Driver; status: VpnStatus; onFolder: (path: string) => Promise<void>
   onEnter: () => unknown; onConnect: () => unknown; onDisconnect: () => Promise<void>
-  onDevice: (d: PublicDevice) => unknown; onNative: (d: PublicDevice) => unknown; onPort: (d: PublicDevice) => unknown; onKey: (d: PublicDevice) => void
+  onDevice: (d: PublicDevice) => unknown; onNative: (d: PublicDevice) => unknown; onBrowser: () => unknown; onProxy: () => unknown; onPort: (d: PublicDevice) => unknown; onKey: (d: PublicDevice) => void
   onOriginal: (path: string, folder?: boolean) => unknown; onPreview: (path: string) => void; onEdit: () => void; onError: (e: unknown) => void
 }
 
-export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
+export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onBrowser, onProxy, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
   const [log, setLog] = useState<string | null>(null)
   const auto = c.devices.filter(d => d.autoOpen)
   const live = status.state === 'connected' || status.state === 'connecting'
@@ -49,6 +49,7 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
         <h1>{c.name}</h1>
         <div className="actions">
           <button onClick={onEdit}>Editar</button>
+          {status.state === 'connected' && c.vpn.driver !== 'directo' && <Action disabled={blocked} title="Abre el navegador de tu PC dentro de la red de este cliente" onClick={onBrowser}>Navegador</Action>}
           {live ? <Action disabled={!!joining} onClick={leave}>{leaving ? 'Desconectando…' : status.state === 'connecting' ? 'Cancelar' : 'Desconectar'}</Action> : auto.length > 0 && <Action busy={joining === 'vpn'} disabled={blocked} onClick={() => join('vpn', onConnect)}>Solo VPN</Action>}
           {(auto.length > 0 || !live) && <Action className="primary" busy={joining === 'enter'} disabled={blocked} onClick={() => join('enter', onEnter)}
             title={auto.length ? `Conecta la VPN y abre ${auto.map(d => d.name).join(', ')}` : undefined}>{auto.length ? 'Entrar' : 'Conectar'}</Action>}
@@ -67,16 +68,16 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
             <Action className="link" busy={checking} disabled={blocked} onClick={() => check(true)}>{checking ? 'Comprobando…' : 'Comprobar'}</Action>}</div>
           {reach?.hint && <p className="hint error" role="alert">{reach.hint}</p>}
           {c.devices.length ? <ul className="devices">{c.devices.map(d => { const r = reach?.devices[d.id]; return (
-            <li key={d.id}><Action className="open" title="Abrir en la web" disabled={blocked} onClick={() => onDevice(d)}>
+            <li key={d.id}><Action className="open" title={d.protocol === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
               <span className="proto">{d.protocol.toUpperCase()}</span>
               <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{r && !r.ok && <small className="error">{r.message}</small>}</span>
               <em>{[d.keyInfo?.installed && 'Clave SSH', d.autoOpen && 'Al entrar', r?.ok && 'Responde'].filter(Boolean).join(' · ')}</em>
             </Action>
-              <Action className="native" title={`Abrir con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}>En el PC</Action>
+              {d.protocol !== 'web' && <Action className="native" title={`Abrir con ${nativeName(d)} de tu PC`} disabled={blocked} onClick={() => onNative(d)}>En el PC</Action>}
               <DeviceMenu device={d} disabled={blocked} onPort={() => onPort(d)} onKey={() => onKey(d)} />
             </li>) })}</ul>
             : <p className="muted">{status.state === 'connected' ? 'La VPN está lista. Falta cargar a qué equipos querés entrar.' : 'Sin equipos.'} <button className="link" onClick={onEdit}>Agregar equipos</button></p>}
-          {status.state === 'connected' && c.vpn.driver !== 'directo' && <p className="muted hint">Esta VPN funciona solo dentro del Hub: desde tu PC, un ping o el navegador no llegan a esas IP. Entrá desde acá o, para otro programa, tocá <b>⋯ → Usar en otro programa</b>.</p>}
+          {status.state === 'connected' && c.vpn.driver !== 'directo' && <p className="muted hint">Para entrar a un router u otra página del cliente, tocá <b>Navegador</b> y escribí su IP. Los demás programas de tu PC no llegan directo a esas IP: usá <b>⋯ → Usar en otro programa</b> o el <Action className="link" onClick={onProxy}>proxy de este cliente</Action>.</p>}
         </section>
         <section>
           <Docs client={c} onOriginal={onOriginal} onPreview={onPreview} folders={folders} onFolder={onFolder} />

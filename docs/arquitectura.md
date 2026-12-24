@@ -26,6 +26,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | Consola SSH en un contenedor propio | `guacd` no soporta X11: `ssh -Y` corre sobre una pantalla virtual (Xvnc) que `guacd` muestra por VNC |
 | Asistente con enlace `adminhub://` | Un navegador no puede abrir programas ni archivos locales. El asistente es un script por sistema, que solo corre mientras se usa la web |
 | Las carpetas las lee el asistente, no el contenedor | Docker no llega a las unidades ni sesiones de red del usuario. Así se elige cualquier carpeta desde la web, sin montajes ni `.env` |
+| Navegador por proxy, y no rutas en el PC | Con rutas, dos clientes con la misma red chocarían, y harían falta permisos de administrador. El proxy es por ventana y funciona igual en Windows y Linux |
 | El enlace lleva un pase, no datos | Dura 60 segundos y sirve una vez: una web ajena no puede fabricar uno |
 | Los documentos nunca se descargan | Se abre siempre el original. La vista rápida usa `no-store` |
 | El plugin se construye en la primera conexión | Agregar una VPN es agregar una carpeta |
@@ -43,6 +44,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 **Consola SSH gráfica** (`gateway.openX11`): un contenedor por sesión con Xvnc, openbox, xterm y `ssh -Y`, que escucha solo en el `127.0.0.1` de la red del cliente. Se borra al cerrar la pestaña.
 
 **Programa externo** (`/native`): el Hub abre un puerto local (`tunnels.ts`) y devuelve un pase. El asistente lo canjea y abre el programa. En VNC, el Hub se autentica ante el equipo y ofrece una sesión ya abierta, una sola vez. En SSH, la terminal ejecuta `docker exec` sobre un contenedor de un solo uso; el asistente lo borra cuando se cierra la ventana, porque Docker no avisa.
+
+**Navegador** (`/browser`, `tunnels.openProxy`): el Hub abre un SOCKS5 en un puerto local fijo por cliente y manda cada conexión al relevo del contenedor VPN, que resuelve el nombre con el DNS del cliente. El asistente abre el navegador con ese proxy y un perfil por cliente. Un navegador ya abierto conserva su proxy, por eso el puerto no cambia mientras esté libre.
 
 **Documentos** (`docs.ts`, `assistant.ts`): la web pide un pase de tipo `servicio`; el asistente lo canjea por una clave y queda en espera larga. El Hub le encarga `raices`, `listar`, `recorrer` (búsqueda, se reutiliza un minuto) o `leer`, y él responde de a uno. El contenido pasa directo al navegador. Si no hay asistente, la API responde 424 y la web lo inicia.
 
@@ -81,6 +84,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 - `POST /api/launch` no usa la sesión: exige el pase y la cabecera `X-AdminHub-Asistente`, que una web ajena no puede enviar.
 - El asistente valida todo lo que recibe, no sale de la carpeta de documentos y, en vez de ejecutar un programa, abre su carpeta.
 - Para actualizar, el Hub solo elige entre acciones fijas del asistente: no le manda comandos, rutas ni direcciones de repositorio.
+- El relevo (`relay.sh`) rechaza 127.0.0.0/8, 169.254.0.0/16 y 198.18.0.0/15 después de resolver el nombre: una página del navegador no puede llegar a `guacd` ni a la red del Hub.
 - El firewall del contenedor VPN rechaza lo que entra desde la red del cliente; solo el Hub llega a `guacd`.
 - Los archivos de documentación que podrían ejecutar código en el navegador (HTML, SVG) no tienen vista rápida.
 - `ssh -Y` da al servidor acceso a la pantalla: por eso cada sesión tiene la suya.

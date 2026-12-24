@@ -130,6 +130,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
 | Abrirlo con un programa del PC | **En el PC**, al lado del equipo |
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
+| Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |
@@ -139,6 +140,17 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Elegir otra carpeta | **Cambiar carpeta**, en la ficha del cliente |
 
 **Bloquear** cierra la sesión web, pero no desconecta las VPN.
+
+### Navegador en la red del cliente
+
+Con la VPN conectada, **Navegador** abre el navegador de tu PC en una ventana que sale por esa VPN. Escribí la IP como si estuvieras en la oficina del cliente. Si entrás seguido a una página, cargala como equipo de tipo **Web** y se abre con un clic.
+
+- Usa tu navegador predeterminado si es Edge, Chrome o Brave. Si no, el primero de esos que encuentre. En Linux también sirve Firefox.
+- Cada cliente tiene su propia ventana y su propio perfil: podés abrir dos clientes con la misma IP. Tus favoritos, extensiones y claves de siempre no aparecen ahí.
+- Tu navegación habitual no cambia ni pasa por ninguna VPN.
+- Es normal que avise que el certificado no es de confianza: los routers suelen traer uno propio.
+
+Para otros programas que admitan proxy (PuTTY, WinSCP, Firefox), el enlace **proxy de este cliente** da una dirección SOCKS5. Solo pasan conexiones TCP: `ping` no funciona.
 
 ### Inicio de sesión automático
 
@@ -230,7 +242,8 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 | Fortinet IPsec no responde | Cambiá la versión de IKE y revisá el ID local |
 | Fortinet IPsec rechaza el código | El Hub lo envía pegado a la contraseña, como pide Fortinet para otros clientes. No sirve con códigos que llegan por correo |
 | La actualización no puede consultar el repositorio | Ejecutá `git pull` una vez en la carpeta del proyecto, para iniciar la sesión de Git |
-| La VPN conecta, pero no llego a nada desde el PC | Es así a propósito: cada VPN vive aislada dentro del Hub, para poder usar varias a la vez. Abrí el equipo desde el Hub o, para otro programa, tocá **⋯ → Usar en otro programa** |
+| La VPN conecta, pero no llego a nada desde el PC | Cada VPN vive aislada dentro del Hub, para poder usar varias a la vez. Para páginas web, tocá **Navegador**; para lo demás, abrí el equipo desde el Hub o usá el [proxy del cliente](#navegador-en-la-red-del-cliente) |
+| El navegador del cliente dice que no hay conexión con el proxy | La VPN se desconectó. Conectala y volvé a tocar **Navegador** |
 | Un equipo no responde con la VPN conectada | La ficha dice el motivo debajo de cada equipo. **Comprobar** lo prueba de nuevo |
 | La VPN no conecta | **Ver registro** en la ficha del cliente |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
@@ -246,6 +259,7 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 - Las claves se borran del contenedor de la VPN apenas conecta. Las claves SSH pasan a un agente, que firma pero no las entrega.
 - SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
 - Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y no se escribe ni se copia nada. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al bloquear o tras 30 minutos sin uso.
+- El proxy de **Navegador** no pide clave y queda abierto mientras dure la VPN: otros programas de tu equipo podrían usarlo para llegar a la red del cliente. No da acceso a las claves guardadas ni a los servicios internos del Hub.
 - Mientras usás **En el PC** o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.
 
 **Límite**: para iniciar sesión sola, la clave tiene que descifrarse en la memoria del Hub mientras está desbloqueado. Quien ya sea administrador de tu PC en ese momento (o un virus con ese permiso) podría extraerla; ningún programa puede impedirlo. Con el Hub bloqueado por reinicio, solo queda el archivo cifrado. Usá una contraseña maestra larga y cifrá el disco con BitLocker o LUKS.

@@ -193,6 +193,18 @@ ok('RDP externo llega al equipo por la VPN', await talk(Number(rdpA.puerto), [[0
 const size = await talk(Number(vncA.puerto), vncSteps())
 ok('VNC externo entra solo, sin entregar la clave', /^\d{3,4}x\d{3,4}$/.test(size) && !JSON.stringify(vncA).includes('labvnc'), size)
 ok('ese acceso VNC sirve una sola vez', await talk(Number(vncA.puerto), vncSteps()) === '')
+// Navegador del PC: un proxy SOCKS5 por cliente.
+const socks = (port, host, to, send) => talk(port, [
+  [0, () => Buffer.from([5, 1, 0])], [2, () => Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), Buffer.from(host), Buffer.from([to >> 8, to & 255])])],
+  [10, b => (b[1] === 0 ? Buffer.from(send) : 'rechazado')], [400, b => b.toString()]])
+const browser = async id => args((await api('POST', `/clients/${id}/browser`, {})).json.token)
+const [webA, webB] = [await browser(A), await browser(B)]
+const pages = await Promise.all([webA, webB].map(w => socks(Number(w.puerto), '192.168.1.10', 80, 'GET / HTTP/1.0\r\n\r\n')))
+ok('el navegador llega a la misma IP en dos clientes a la vez', webA.tipo === 'navegador' && webA.cliente === A && webA.puerto !== webB.puerto && /EMPRESA A/.test(pages[0]) && /EMPRESA B/.test(pages[1]), JSON.stringify([webA, webB, pages]))
+const inner = await Promise.all([['127.0.0.1', 4822], ['localhost', 4822], ['198.19.0.3', 8420], ['0.0.0.0', 4822]].map(([h, n]) => socks(Number(webA.puerto), h, n, '6.select,3.rdp;'.padEnd(500, ' '))))
+ok('pero no a los servicios internos del Hub', inner.every(r => r === ''), JSON.stringify(inner))
+ok('el puerto del navegador es estable', (await browser(A)).puerto === webA.puerto)
+
 const shell = (box, input) => new Promise(done => {
   const p = spawn('docker', ['exec', '-i', box, '/x11/native.sh', 'abrir']); let out = ''
   p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d }); p.on('close', () => done(out))
@@ -265,6 +277,9 @@ const wider = await edit(F, c => { c.devices.push(extra('192.168.1.10', 81), ext
 const reach = await api('POST', `/clients/${F}/check`, {})
 const seen = (wider.json?.devices ?? []).map(d => { const r = reach.json?.devices?.[d.id]; return r?.ok || r?.message })
 ok('explica qué equipos responden y por qué no', seen.length === 6 && seen[0] === true && seen[1] === true && /puerto 81 está cerrado/.test(seen[2]) && /Redes del cliente/.test(seen[3]) && /^No responde/.test(seen[4]) && /nombre/.test(seen[5]), reach.text)
+const sites = (await edit(F, c => { c.devices.push({ protocol: 'web', name: 'Panel', host: '192.168.1.10' }, { protocol: 'web', name: 'Otro', host: 'panel.lab', port: 8080, https: false }) }, { master: PASSWORD })).json.devices.filter(d => d.protocol === 'web')
+const [site, other] = [await args((await native(F, sites[0])).token), await args((await native(F, sites[1])).token)]
+ok('un equipo web se abre en el navegador, por su VPN', site.tipo === 'navegador' && site.url === 'https://192.168.1.10/' && other.url === 'http://panel.lab:8080/' && /EMPRESA F/.test(await socks(Number(site.puerto), '192.168.1.10', 80, 'GET / HTTP/1.0\r\n\r\n')), JSON.stringify([site, other]))
 const old = { ikev1: 'true', use_otp: 'true', username: 'soporte1', password: 'lab-tecnico', local_id: 'soporte' }
 await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
 const v1 = await dial(old, { otp: '654321' })

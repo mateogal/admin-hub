@@ -3,12 +3,12 @@ import { FolderPicker, shown, startFolder } from './Folders.tsx'
 import { Action } from './ui.tsx'
 import { api, ApiError, type Drivers, type Field, type Protocol, type PublicClient } from './api.ts'
 
-const PORTS: Record<Protocol, number> = { rdp: 3389, ssh: 22, vnc: 5900, telnet: 23 }
+const PORTS: Record<Protocol, number> = { rdp: 3389, ssh: 22, vnc: 5900, telnet: 23, web: 443 }
 const KEYBOARDS = [['es-latam-qwerty', 'Español (Latinoamérica)'], ['es-es-qwerty', 'Español (España)'], ['en-us-qwerty', 'Inglés (EE. UU.)'], ['pt-br-qwerty', 'Portugués (Brasil)'], ['failsafe', 'Otro (Unicode)']]
 
 interface Row {
   key: number; id?: string; name: string; protocol: Protocol; host: string; port: string; username: string; password: string
-  domain: string; privateKey: string; keyboard: string; ignoreCert: boolean; autoOpen: boolean; x11?: boolean; hasPassword?: boolean; hasKey?: boolean; hasHostKey?: boolean
+  domain: string; privateKey: string; keyboard: string; ignoreCert: boolean; autoOpen: boolean; x11?: boolean; https?: boolean; hasPassword?: boolean; hasKey?: boolean; hasHostKey?: boolean
   forgetPassword?: boolean; forgetHost?: boolean
 }
 let seq = 0
@@ -88,10 +88,14 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
                   <label className="port">Puerto<input inputMode="numeric" pattern="[0-9]*" value={r.port} onChange={e => set(r.key, { port: e.target.value })} /></label>
                 </div>
                 <div className="line">
-                  {r.protocol !== 'vnc' && <label className="wide">Usuario<input value={r.username} autoComplete="off" onChange={e => set(r.key, { username: e.target.value })} /></label>}
-                  <label className="wide">Contraseña<input type="password" value={r.password} autoComplete="new-password" placeholder={r.forgetPassword ? 'Se borra al guardar' : r.hasPassword ? 'Guardada' : 'Vacía = preguntar al abrir'} onChange={e => set(r.key, { password: e.target.value })} /></label>
+                  {r.protocol !== 'vnc' && r.protocol !== 'web' && <label className="wide">Usuario<input value={r.username} autoComplete="off" onChange={e => set(r.key, { username: e.target.value })} /></label>}
+                  {r.protocol !== 'web' && <label className="wide">Contraseña<input type="password" value={r.password} autoComplete="new-password" placeholder={r.forgetPassword ? 'Se borra al guardar' : r.hasPassword ? 'Guardada' : 'Vacía = preguntar al abrir'} onChange={e => set(r.key, { password: e.target.value })} /></label>}
                   {r.protocol === 'rdp' && <label className="wide">Dominio<input value={r.domain} placeholder="Opcional" onChange={e => set(r.key, { domain: e.target.value })} /></label>}
                 </div>
+                {r.protocol === 'web' && <label className="check"><input type="checkbox" checked={r.https !== false} onChange={e => {
+                  const https = e.target.checked
+                  set(r.key, { https, port: r.port === (https ? '80' : '443') ? (https ? '443' : '80') : r.port })
+                }} /><span>Usar HTTPS <small className="muted">Se abre en el navegador de tu PC, a través de la VPN.</small></span></label>}
                 {r.protocol === 'ssh' && <label className="check"><input type="checkbox" checked={r.x11 !== false} onChange={e => set(r.key, { x11: e.target.checked })} />
                   <span>Permitir aplicaciones gráficas (X11) <small className="muted">Desmarcalo en routers, switches o equipos muy antiguos.</small></span></label>}
                 {r.hasPassword && <label className="check"><input type="checkbox" checked={!!r.forgetPassword} onChange={e => set(r.key, { forgetPassword: e.target.checked })} />Borrar la contraseña guardada</label>}
