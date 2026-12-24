@@ -11,8 +11,10 @@ if ($Desinstalar) {
 }
 $script = Join-Path $PSScriptRoot 'abrir.ps1'
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# Con Windows Terminal como terminal predeterminada, -WindowStyle Hidden deja la ventana a la vista: conhost --headless no crea ninguna.
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
 New-Item "$clave\shell\open\command" -Force | Out-Null
 Set-ItemProperty $clave '(default)' 'URL:Admin Hub'
 Set-ItemProperty $clave 'URL Protocol' ''
-Set-ItemProperty "$clave\shell\open\command" '(default)' "`"$ps`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" `"%1`""
+Set-ItemProperty "$clave\shell\open\command" '(default)' "`"$conhost`" --headless `"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$script`" `"%1`""
 Write-Host 'Asistente instalado. Si movés la carpeta del proyecto, ejecutá esto de nuevo.'

@@ -273,6 +273,13 @@ switch ($d.tipo) {
     if ($Simular) { Write-Output "ORIGINAL $ruta"; return }
     try { Invoke-Item -LiteralPath $ruta } catch { Start-Process rundll32.exe -ArgumentList "shell32.dll,OpenAs_RunDLL $ruta" }
   }
-  'servicio' { Start-DocsService $d.clave }
+  'servicio' {
+    # Las instalaciones anteriores mostraban una ventana: se corrige el registro, solo si apunta a este mismo archivo.
+    try {
+      $orden = (Get-Item 'HKCU:\Software\Classes\adminhub\shell\open\command').GetValue('')
+      if ($orden -like "*`"$PSCommandPath`"*" -and $orden -notlike '*--headless*') { & (Join-Path $PSScriptRoot 'instalar.ps1') 6>$null }
+    } catch { }
+    Start-DocsService $d.clave
+  }
   default { Show-Problem 'Actualizá el asistente: no conozco esa acción.' }
 }

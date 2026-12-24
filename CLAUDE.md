@@ -46,6 +46,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 - El kernel de Docker Desktop no tiene interfaces XFRM: para IPsec usá VTI. En IKEv1, strongSwan ofrece solo el primer algoritmo de cada tipo: listá cada combinación por separado.
 - El Hub se identifica por el nombre de host de su contenedor. No definas `hostname` ni `container_name` sin revisar `gateway.ts`.
 - `asistente/*.ps1` corre en PowerShell 5.1: guardalo en UTF-8 con BOM. Los cambios de protocolo van en los dos asistentes.
+- En Windows, el asistente arranca con `conhost.exe --headless`: `-WindowStyle Hidden` no oculta nada si la terminal predeterminada es Windows Terminal.
 - Si se cierra una terminal con `docker exec`, el proceso sigue en el contenedor: lo cierra el asistente.
 - Si cambia la etiqueta de `FROM` en `hub/Dockerfile`, cambiá también `NODE_BASE`: con ella se detectan versiones nuevas.
 - El laboratorio usa el prefijo `adminhublab` y la red 198.19.0.0/16 para no mezclarse con el Hub real.

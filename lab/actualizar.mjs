@@ -80,8 +80,9 @@ await age(plugin)
 const helper = async () => {
   const { token } = (await api('POST', '/assistant', {})).json
   const link = `adminhub://abrir/${token}`
+  // Como lo registra instalar.ps1 y lo abre el navegador. Con la entrada cerrada por Node, conhost terminaría enseguida.
   const p = process.platform === 'win32' && process.env.ASISTENTE !== 'linux'
-    ? spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(copy, 'asistente/abrir.ps1'), link], { stdio: 'ignore', windowsHide: true })
+    ? spawn('powershell', ['-NoProfile', '-Command', `Start-Process conhost.exe '--headless powershell -NoProfile -ExecutionPolicy Bypass -File "${path.join(copy, 'asistente/abrir.ps1')}" "${link}"'`], { stdio: 'ignore', windowsHide: true })
     : spawn('bash', [path.join(copy, 'asistente/abrir.sh'), link], { stdio: 'ignore', detached: true })
   p.unref()
   for (let i = 0; i < 40 && !(await api('GET', '/assistant')).json.connected; i++) await sleep(250)
