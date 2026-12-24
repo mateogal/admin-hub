@@ -36,7 +36,7 @@ Probado en Windows 11 con Docker Desktop. En Linux usa los mismos contenedores, 
 3. Abrí una PowerShell nueva y descargá el proyecto:
 
    ```powershell
-   git clone https://github.com/TU-USUARIO/admin-hub.git
+   git clone https://github.com/mateogal/admin-hub.git
    cd admin-hub
    docker compose up -d --build
    ```
@@ -57,7 +57,7 @@ Para que arranque con Windows, activá *Start Docker Desktop when you sign in* e
 3. Descargá e iniciá el proyecto:
 
    ```bash
-   git clone https://github.com/TU-USUARIO/admin-hub.git
+   git clone https://github.com/mateogal/admin-hub.git
    cd admin-hub
    docker compose up -d --build
    ```
