@@ -203,6 +203,16 @@ app.put('/api/clients/:id/docs', async (req, res) => {
   res.json({ docsPath })
 })
 
+app.put('/api/clients/:id/favorites', async (req, res) => {
+  const ruta = docs.inside(String(req.body?.path ?? '')).slice(0, 1000)
+  if (!ruta) throw new HttpError(400, 'Elegí un archivo o una carpeta')
+  await vault.change(() => {
+    const c = vault.client(req.params.id), rest = (c.favorites ?? []).filter(f => f.path !== ruta)
+    if (req.body.on === true && rest.length >= 50) throw new HttpError(400, 'Llegaste al máximo de 50 favoritos en este cliente')
+    c.favorites = req.body.on === true ? [...rest, { path: ruta, dir: req.body.dir === true }] : rest
+  })
+  res.json({ ok: true })
+})
 app.post('/api/clients/:id/open', async (req, res) => {
   const c = vault.client(req.params.id)
   if (!c.docsPath) throw new HttpError(404, 'Este cliente no tiene carpeta de documentación')

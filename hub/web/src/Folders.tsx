@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from './api.ts'
 import { Spinner } from './ui.tsx'
@@ -61,7 +62,7 @@ export function FolderPicker({ start, onPick, onClose }: { start: string; onPick
   useEffect(() => { void go(start, true) }, [go, start])
 
   if (missing) return <HelperDialog onClose={onClose} onRetry={() => { setMissing(false); void go(start, true) }} />
-  return (
+  return createPortal(
     <div className="veil"><div className="dialog picker" role="dialog" aria-modal="true" aria-label="Elegir carpeta" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <h2>Elegir carpeta</h2>
       <div className="where">
@@ -83,7 +84,8 @@ export function FolderPicker({ start, onPick, onClose }: { start: string; onPick
         <button type="button" onClick={onClose}>Cancelar</button>
         <button type="button" className="primary" disabled={busy || !place?.path} onClick={() => onPick(place!.path, summary(place!.items))}>Usar esta carpeta</button>
       </div>
-    </div></div>
+    </div></div>,
+    document.body,
   )
 }
 

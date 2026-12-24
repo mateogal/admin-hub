@@ -63,6 +63,8 @@ export interface Client {
   name: string
   notes: string
   docsPath: string
+  /** Accesos rápidos, con rutas relativas a `docsPath`. */
+  favorites?: { path: string; dir: boolean }[]
   /** Índice de su red aislada /29. */
   net: number
   vpn: { driver: string; config: Record<string, string> }

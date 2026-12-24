@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useState, type FormEvent } from 'react'
 import { api, type PublicClient } from './api.ts'
 import { Action } from './ui.tsx'
@@ -13,7 +14,7 @@ export function FolderDialog({ client: c, name: from, onClose, onSaved }: { clie
     try { await api('PUT', `/clients/${c.id}/folder`, { from, name: how === 'undo' ? '' : name, devices: how === 'undo' ? [] : picked }); await onSaved(); onClose() } catch (e) { setError((e as Error).message); setBusy('') }
   }
   const title = from ? `Editar ${from}` : 'Nueva carpeta'
-  return (
+  return createPortal(
     <div className="veil">
       <form className="dialog folder-form" role="dialog" aria-modal="true" aria-label={title} onSubmit={(e: FormEvent) => { e.preventDefault(); void send('save') }} onKeyDown={e => { if (e.key === 'Escape' && !busy) onClose() }}>
         <div className="scroll" inert={!!busy}>
@@ -32,6 +33,7 @@ export function FolderDialog({ client: c, name: from, onClose, onSaved }: { clie
           <Action type="submit" className="primary" busy={busy === 'save'} disabled={!!busy || !picked.length}>Guardar carpeta</Action>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }

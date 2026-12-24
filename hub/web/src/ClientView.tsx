@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { FolderPicker, shown, startFolder, withHelper } from './Folders.tsx'
-import { api, ApiError, type Driver, type Entry, type PublicClient, type PublicDevice, type VpnStatus } from './api.ts'
+import { Docs } from './Docs.tsx'
+import { api, type Driver, type PublicClient, type PublicDevice, type VpnStatus } from './api.ts'
 import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
 import { FolderDialog } from './FolderDialog.tsx'
@@ -9,7 +9,6 @@ import { Action, Icon, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
 
 const STATE = { disconnected: 'Desconectada', connecting: 'Conectando', connected: 'Conectada', error: 'Con error' }
-const VIEWABLE = /\.(pdf|png|jpe?g|gif|webp|bmp|txt|md|log|csv|json|xml|ya?ml|ini|conf|cfg|sql|ps1|sh|bat|rsc)$/i
 
 interface Props {
   client: PublicClient; folders: string[]; driver?: Driver; status: VpnStatus; onFolder: (path: string) => Promise<void>
@@ -121,7 +120,7 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
           })}
         </section>
         <section className="docs">
-          <Docs client={c} onOriginal={onOriginal} onPreview={onPreview} folders={folders} onFolder={onFolder} />
+          <Docs client={c} onOriginal={onOriginal} onPreview={onPreview} folders={folders} onFolder={onFolder} onChanged={onChanged} onError={onError} />
         </section>
         <section className="notes-side">
           <Notes client={c} onError={onError} />
@@ -134,63 +133,6 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
 
 const LIGHTS = { up: 'Disponible', down: 'No disponible', wait: 'Comprobando', off: 'Sin comprobar: la VPN está desconectada' }
 const Light = ({ state }: { state: keyof typeof LIGHTS }) => <i className={`light ${state}`} role="img" aria-label={LIGHTS[state]} title={LIGHTS[state]} />
-
-function Docs({ client: c, folders, onOriginal, onPreview, onFolder }: Pick<Props, 'client' | 'folders' | 'onOriginal' | 'onPreview' | 'onFolder'>) {
-  const [path, setPath] = useState('')
-  const [q, setQ] = useState('')
-  const [items, setItems] = useState<Entry[] | null>(null)
-  const [partial, setPartial] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [offline, setOffline] = useState(false)
-  const [picking, setPicking] = useState(false)
-  const [turn, setTurn] = useState(0)
-  const force = useRef(false)
-  useEffect(() => {
-    if (!c.docsPath) return
-    let live = true
-    setLoading(true)
-    const t = setTimeout(() => {
-      const now = force.current
-      force.current = false
-      withHelper(() => api<{ items: Entry[]; partial: boolean }>('GET', `/clients/${c.id}/docs?${new URLSearchParams(q.trim() ? { q: q.trim() } : { path })}`), now)
-        .then(r => { if (live) { setItems(r.items); setPartial(r.partial); setError(''); setOffline(false) } },
-          e => { if (live) { setItems([]); setPartial(false); setError(e.message); setOffline(e instanceof ApiError && e.status === 424) } })
-        .finally(() => { if (live) setLoading(false) })
-    }, q ? 250 : 0)
-    return () => { live = false; clearTimeout(t) }
-  }, [c.id, c.docsPath, path, q, turn])
-
-  const picker = picking && <FolderPicker start={startFolder(c.docsPath, folders)} onClose={() => setPicking(false)}
-    onPick={p => { setPicking(false); setPath(''); setQ(''); setItems(null); void onFolder(p).then(() => setTurn(n => n + 1)) }} />
-  if (!c.docsPath) return <><h2>Documentación</h2><p className="muted">Sin carpeta asignada. <button className="link" onClick={() => setPicking(true)}>Elegir carpeta</button></p>{picker}</>
-  if (offline) return <><h2>Documentación</h2><p className="muted">Para ver los archivos hay que iniciar el asistente. <button className="link" onClick={() => { force.current = true; setOffline(false); setError(''); setItems(null); setTurn(turn + 1) }}>Iniciarlo</button></p>
-    <p className="muted">¿Primera vez en este equipo? <button className="link" onClick={() => setPicking(true)}>Ver cómo instalarlo</button></p>{picker}</>
-  const crumbs = path.split('/').filter(Boolean)
-  return (
-    <>
-      <div className="head"><h2>Documentación {loading && items && <Spinner />}</h2><input type="search" placeholder="Buscar archivo" aria-label="Buscar archivo" value={q} onChange={e => setQ(e.target.value)} /></div>
-      {!q && crumbs.length > 0 && <p className="crumbs"><button className="link" onClick={() => setPath('')}>Inicio</button>
-        {crumbs.map((n, i) => <span key={i}> / <button className="link" onClick={() => setPath(crumbs.slice(0, i + 1).join('/'))}>{n}</button></span>)}</p>}
-      {error && <p className="error">{error}</p>}
-      {!q && <p className="source">{!path && <small className="muted">{shown(c.docsPath)}</small>}
-        {!error && <Action className="link" onClick={() => onOriginal(path, true)}>Abrir en el PC</Action>}
-        {!path && <button className="link" onClick={() => setPicking(true)}>Cambiar carpeta</button>}</p>}
-      {!items && <p className="muted" role="status"><Spinner /> Leyendo la carpeta…</p>}
-      <ul className="files" aria-busy={loading}>
-        {items?.map(f => <li key={f.path}>
-          {f.dir ? <button onClick={() => { setQ(''); setPath(f.path) }}><b>{f.name}/</b></button>
-            : <Action title="Abrir el original" onClick={() => onOriginal(f.path)}>{f.name}</Action>}
-          {!f.dir && VIEWABLE.test(f.name) && <button className="link" aria-label={`Vista rápida de ${f.name}`} onClick={() => onPreview(f.path)}>Vista rápida</button>}
-          {q && f.path !== f.name && <small className="muted">{f.path.slice(0, -f.name.length - 1)}</small>}
-        </li>)}
-        {items && !items.length && !error && <li className="muted">{q ? 'Ningún archivo coincide.' : 'Carpeta vacía.'}</li>}
-        {partial && <li className="muted">Hay más resultados. Escribí algo más específico o entrá a una subcarpeta.</li>}
-      </ul>
-      {picker}
-    </>
-  )
-}
 
 function Notes({ client: c, onError }: { client: PublicClient; onError: (e: unknown) => void }) {
   const [text, setText] = useState(c.notes)

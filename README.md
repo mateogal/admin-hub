@@ -130,6 +130,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |
 | Abrir un documento | Clic en el archivo: abre el original con su programa |
+| Tener a mano un archivo o carpeta | La estrella lo deja en favoritos, arriba de la documentación. Guarda la ubicación, no una copia |
 | Mirarlo sin salir de la web | **Vista rápida** (PDF, imágenes y texto) |
 | Ir a la carpeta | **Abrir en el PC** |
 | Elegir otra carpeta | **Cambiar carpeta**, en la ficha del cliente |

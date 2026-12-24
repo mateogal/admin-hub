@@ -66,7 +66,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
   if (net >= MAX_NETS) throw new HttpError(400, 'Se alcanzó el máximo de clientes')
   const client: Client = {
     id: old?.id ?? newId(), name, net, devices, vpn: { driver: driver.id, config },
-    notes: old?.notes ?? '', docsPath: folder(str(body.docsPath)),
+    notes: old?.notes ?? '', docsPath: folder(str(body.docsPath)), favorites: old?.favorites,
   }
   return { client, sensitive }
 }
@@ -107,7 +107,7 @@ export function publicView(c: Client, drivers: Driver[]) {
   const secret = new Set(fields.filter(f => f.secret).map(f => f.key))
   const known = new Set(fields.map(f => f.key))
   return {
-    id: c.id, hue: Math.round(c.net * 137.5 + 170) % 360, name: c.name, notes: c.notes, docsPath: c.docsPath,
+    id: c.id, hue: Math.round(c.net * 137.5 + 170) % 360, name: c.name, notes: c.notes, docsPath: c.docsPath, favorites: c.favorites ?? [],
     vpn: {
       driver: c.vpn.driver,
       config: Object.fromEntries(Object.entries(c.vpn.config).filter(([k]) => known.has(k) && !secret.has(k))),
