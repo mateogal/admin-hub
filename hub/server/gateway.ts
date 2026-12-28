@@ -291,29 +291,29 @@ export async function openX11(c: Client, d: Device, size: string) {
   } catch (e) { await close().catch(() => {}); throw e }
 }
 
-/** Sesión SSH o Telnet para una terminal del PC. Se entra una sola vez, con `docker exec`. */
+/** Sesión SSH o Telnet para una terminal del PC. Se entra una sola vez, con `docker exec`. `ended`: terminó, y si alguien la usó. */
 export async function openTerminal(c: Client, d: Device) {
   const box = await consoleBox(c, d, '/x11/native.sh', [])
   await ready(box).catch(async e => { await discard(box); throw e })
-  void box.wait().then(() => discard(box)).catch(() => {})
-  return { container: box.id.slice(0, 12), hostKey: () => hostKey(box) }
+  // Si nadie llegó a entrar, native.sh termina solo con 1.
+  const ended = box.wait().then(r => r.StatusCode !== 1, () => true)
+  void ended.then(() => discard(box)).catch(() => {})
+  return { container: box.id.slice(0, 12), hostKey: () => hostKey(box), ended }
 }
 
 /** Canal SFTP con el equipo, dentro de la red del cliente. `done` da los mensajes de ssh cuando se corta. */
 export async function openFiles(c: Client, d: Device) {
-  let raw!: Duplex
-  const io = new PassThrough(), errors: Buffer[] = []
+  let raw!: Duplex, ended!: (text: string) => void
+  const io = new PassThrough(), errors: Buffer[] = [], done = new Promise<string>(ok => { ended = ok })
   const box = await consoleBox(c, d, '/x11/files.sh', [], {}, async box => {
     raw = await box.attach({ stream: true, hijack: true, stdin: true, stdout: true, stderr: true }) as unknown as Duplex
+    // Antes de arrancar: si ssh falla enseguida, el aviso llega antes de que Docker confirme el arranque.
+    for (const e of ['end', 'close', 'error']) raw.on(e, () => ended(Buffer.concat(errors).toString('utf8')))
     // El cuerpo de este mismo pedido a Docker a veces entra al contenedor como si fueran datos: lo válido empieza acá.
     raw.write('ADMINHUB-INICIO\n')
     // Se anota al instante: si la conexión se corta enseguida, el motivo ya está.
     const log = new Writable({ write(b, _e, next) { errors.push(b); if (errors.length > 50) errors.shift(); next() } })
     docker.modem.demuxStream(raw, io, log)
-  })
-  const done = new Promise<string>(ok => {
-    const end = () => ok(Buffer.concat(errors).toString('utf8'))
-    raw.on('end', end); raw.on('close', end); raw.on('error', end)
   })
   const close = () => { raw.destroy(); void discard(box).catch(e => console.error('Archivos:', e.message)) }
   void done.then(close)

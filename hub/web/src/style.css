@@ -213,3 +213,10 @@ aside footer { flex-wrap: wrap; } .extras { flex: 1 0 100%; display: flex; flex-
 .commands .tool { width: 30px; height: 30px; flex: none; } .commands .run { color: var(--accent); } .commands .run .icon { fill: currentColor; }
 .commands .confirm { padding: 8px 10px; } .commands pre { margin: 0 0 8px; max-height: 180px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .commands footer .add { justify-content: center; width: 100%; }
+/* Historial */
+.dialog.history { width: min(620px, 100%); } .history .scroll { gap: 14px; min-height: 260px; align-content: start; } .history .loading { min-height: 120px; }
+.month { display: flex; align-items: center; gap: 4px; } .month > b { min-width: 150px; text-align: center; } .month > b::first-letter, .history h3 > span::first-letter { text-transform: uppercase; } .month > span { margin-left: auto; } .prev .icon { rotate: 180deg; }
+.history section { display: block; padding: 0 !important; border: 0 !important; } .history h3 { display: flex; justify-content: space-between; } .history h3 > span { display: block; } .history h3 .muted { font-weight: 400; }
+.history li { display: grid; grid-template-columns: minmax(0, 1fr) auto 104px 30px; align-items: center; gap: 12px; min-height: 42px; padding: 4px 0; border-top: 1px solid var(--line); } .history li .dot { justify-self: center; }
+.who b { display: block; font-weight: 600; overflow-wrap: anywhere; } .time { font-variant-numeric: tabular-nums; } .time + .time { text-align: right; } .history .tool { width: 30px; height: 30px; } .note { font-size: 12px; }
+@media (max-width: 520px) { .history li { grid-template-columns: minmax(0, 1fr) auto 30px; } .history .time:nth-child(2) { display: none; } }

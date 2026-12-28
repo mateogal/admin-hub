@@ -2,7 +2,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 import { copyFile, mkdir, open, readFile, rename } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { HttpError, type Client, type Command, type Note } from './types.ts'
+import { HttpError, type Client, type Command, type Note, type Visit } from './types.ts'
 
 export const DIR = process.env.DATA_DIR ?? '/data'
 const FILE = `${DIR}/vault.json`
@@ -17,8 +17,8 @@ export interface Settings {
   /** Minutos sin uso hasta bloquear. 0 = nunca. Ausente = 30. */
   lockMinutes?: number
 }
-/** `notes`, `settings` y `commands` no existen en los datos de versiones anteriores. */
-interface Data { clients: Client[]; notes?: Note[]; settings?: Settings; commands?: Command[] }
+/** Todo menos `clients` puede faltar en los datos de versiones anteriores. */
+interface Data { clients: Client[]; notes?: Note[]; settings?: Settings; commands?: Command[]; history?: Visit[] }
 
 let key: Buffer | null = null
 let salt: Buffer
@@ -108,6 +108,8 @@ export const clients = () => data.clients
 export const notes = () => (data.notes ??= [])
 /** Para modificarlos, dentro de `change`. */
 export const commands = () => (data.commands ??= [])
+/** Para modificarlo, dentro de `change`. */
+export const history = () => (data.history ??= [])
 /** Para modificarlos, dentro de `change`. */
 export const settings = () => (data.settings ??= {})
 

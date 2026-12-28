@@ -4,6 +4,7 @@ import { api, type Driver, type PublicClient, type PublicDevice, type VpnStatus 
 import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
 import { FolderDialog } from './FolderDialog.tsx'
+import { History } from './History.tsx'
 import { TYPES } from './DeviceForm.tsx'
 import { Action, Icon, Loading, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
@@ -19,6 +20,7 @@ interface Props {
 
 export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onBrowser, onChanged, onForm, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
   const [log, setLog] = useState(false)
+  const [past, setPast] = useState(false)
   const auto = c.devices.filter(d => d.autoOpen)
   const live = status.state === 'connected' || status.state === 'connecting'
   const [leaving, setLeaving] = useState(false)
@@ -71,6 +73,7 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
         <h1>{c.name}</h1>
         <div className="actions">
           <button onClick={onEdit}>Editar</button>
+          <button title="A qué equipos entraste, cuándo y cuánto tiempo" onClick={() => setPast(true)}>Historial</button>
           {status.state === 'connected' && c.vpn.driver !== 'directo' && <Action disabled={blocked} title="Abre el navegador de tu PC dentro de la red de este cliente" onClick={onBrowser}>Navegador</Action>}
           {live ? <Action disabled={!!joining} onClick={leave}>{leaving ? 'Desconectando…' : status.state === 'connecting' ? 'Cancelar' : 'Desconectar'}</Action> : auto.length > 0 && <Action busy={joining === 'vpn'} disabled={blocked} onClick={() => join('vpn', onConnect)}>Solo VPN</Action>}
           {(auto.length > 0 || !live) && <Action className="primary" busy={joining === 'enter'} disabled={blocked} onClick={() => join('enter', onEnter)}
@@ -126,6 +129,7 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
           <Notes client={c} onError={onError} />
         </section>
       </div>
+      {past && <History client={c} onClose={() => setPast(false)} />}
       {arranging && <FolderDialog client={c} name={arranging.name} onClose={() => setArranging(null)} onSaved={onChanged} />}
     </article>
   )

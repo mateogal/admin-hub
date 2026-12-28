@@ -126,6 +126,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
 | Repetir un comando en SSH o Telnet | **Comandos**, arriba a la derecha de la sesión |
+| Saber cuándo entraste y cuánto tiempo | **Historial**, en la ficha del cliente |
 | Guardar datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
 | Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
@@ -182,6 +183,16 @@ Con una sesión SSH o Telnet abierta, tocá **Comandos** y después **Nuevo coma
 - Se escribe donde esté el cursor. Si en la consola hay otro programa abierto (`vim`, `less`), lo recibe ese programa.
 - En un servidor sin idioma configurado (`LANG` vacío), la consola puede alterar las tildes, igual que al escribirlas a mano.
 - Quedan cifrados y entran en las copias de seguridad, pero se ven en la web: no escribas contraseñas.
+
+### Historial
+
+**Historial**, en la ficha del cliente, muestra a qué equipos entraste, cuándo y cuánto tiempo, con el total de cada día y de cada mes. Se llena solo. **Copiar para planilla** copia el mes para pegarlo en Excel.
+
+- **En la web** cuenta mientras uses la sesión. Tras 15 minutos sin tocarla deja de contar, desde el último uso.
+- **Con un programa o el navegador del PC** cuenta mientras siga conectado, aunque no lo toques: el Hub no puede saber si lo estás usando.
+- Lo que usaste a la vez suma una sola vez en los totales. No se anotan los intentos fallidos ni lo que duró menos de 5 segundos.
+- Si se corta y volvés antes de 2 minutos, sigue la misma entrada. El tiempo con el PC suspendido no cuenta.
+- Queda en este PC, cifrado, y entra en las copias de seguridad. Guarda las últimas 10.000 entradas. Podés quitar una o borrar todo.
 
 ### Inicio de sesión automático
 

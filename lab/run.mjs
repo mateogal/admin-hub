@@ -393,6 +393,20 @@ const gui = Promise.all([[A, a], [B, b]].map(([id, c]) => graphical(id, sshOf(c)
 await Promise.all([
   group('Aplicaciones gráficas', async () => {
     const both = await gui
+    // Con programas del PC: una terminal, un puerto y una página. Lo que no contesta no cuenta.
+    const dead = (await api('POST', one(A), { device: { protocol: 'vnc', name: 'Apagado', host: '192.168.1.10', port: 5999 } })).json.devices.at(-1)
+    const hold = async (d, ms) => { const s = tcp((await api('POST', `/clients/${A}/devices/${d.id}/port`, {})).json.port, '127.0.0.1'); s.on('error', () => {}); s.resume(); await sleep(ms); s.destroy() }
+    const [box, unused] = await Promise.all([native(A, sshOf(a)).then(n => args(n.token)), native(A, classicOf(a))])
+    const [typed] = await Promise.all([shell(box.contenedor, 'sleep 7; echo listo; exit\n'), hold(classicOf(a), 7000), hold(dead, 7000)])
+    // La terminal tarda un par de segundos en avisar que terminó.
+    let past = []
+    for (let i = 0; i < 20 && (!past.length || past.some(v => v.open && v.via === 'pc')); i++) { await sleep(500); past = (await api('GET', `/clients/${A}/history`)).json }
+    const mark = past.map(v => `${v.name}:${v.via}${v.open ? ':abierta' : ''}`).sort().join()
+    ok('el historial anota sesiones web y programas del PC', /listo/.test(typed) && unused.token && /Linux:pc,Linux:web/.test(mark) && /Linux clásico:pc(,|$)/.test(mark) && !/Apagado/.test(mark) && past.every(v => v.end - v.start >= 5000 && v.end - v.start < 120_000 && v.end <= Date.now()), JSON.stringify([mark, past, typed]))
+    const gone = past.find(v => v.name === 'Linux clásico' && v.via === 'pc')
+    const wiped = await api('DELETE', `/clients/${A}/history/${gone?.id}`)
+    ok('se puede quitar una entrada', wiped.status === 200 && !(await api('GET', `/clients/${A}/history`)).json.some(v => v.id === gone.id) && !/Linux:pc/.test(JSON.stringify((await api('GET', `/clients/${B}/history`)).json.map(v => `${v.name}:${v.via}`))), wiped.text)
+    await api('DELETE', one(A, dead))
     ok('aplicación gráfica por SSH en ambos clientes a la vez', both.every(g => g.ok), both.map(g => g.found).join('\n---\n'))
     ok('la consola gráfica no expone la contraseña y se borra al cerrar', both.every(g => !g.leak && g.left === 0), JSON.stringify(both.map(g => [g.leak, g.left])))
   }),
@@ -435,7 +449,8 @@ await Promise.all([
     steps.push(await api('POST', at(asks), { password: 'lab-tecnico' }), await ls(asks))
     await api('DELETE', one(A, bare))
     ok('pide la contraseña si no está guardada y avisa si el equipo no admite SFTP', steps.map(s => s.status).join() === '422,422,502,200,200' && /rechazó/.test(steps[1].text) && /no admite/.test(steps[2].text), JSON.stringify(steps.map(s => s.text.slice(0, 200))))
-    const box = (await docker('ps', '-q', '--filter', `label=${P}.client=${A}`, '--filter', `label=${P}.role=console`)).split('\n').filter(Boolean)
+    // Solo las de archivos: una terminal del PC sin usar todavía necesita las suyas.
+    const box = (await docker('ps', '--no-trunc', '--format', '{{.ID}} {{.Command}}', '--filter', `label=${P}.client=${A}`, '--filter', `label=${P}.role=console`)).split('\n').filter(l => l.includes('files.sh')).map(l => l.split(' ')[0])
     const leaks = await Promise.all(box.map(async b => (await docker('inspect', b)).includes('lab-tecnico') || !!(await docker('exec', b, 'sh', '-c', 'ls -d /run/hub/cfg /home/hub/cfg 2>/dev/null; true'))))
     ok('la conexión de archivos no deja credenciales', box.length > 0 && !leaks.includes(true), JSON.stringify([box.length, leaks]))
 
@@ -585,6 +600,13 @@ await Promise.all([
     ok('explica si el FortiGate rechaza la clave', /^error .*rechazó el acceso/.test(wrong), wrong)
     await drop(G, 'd')
   }),
+  group('Tiempos del historial', async () => {
+    const out = await new Promise(done => {
+      const p = spawn('docker', ['run', '--rm', '-i', '--tmpfs', '/data', `${P}/hub`, 'node', '--input-type=module', '-']); let text = ''
+      p.stdout.on('data', d => { text += d }); p.stderr.on('data', d => { text += d }); p.on('close', () => done(text)); p.stdin.end(readFileSync(path.join(root, 'lab/historial.mjs')))
+    })
+    ok('el historial mide bien el tiempo', out.includes('historial bien'), out)
+  }),
   group('VPN mal configurada', async () => {
     const c = await api('POST', '/clients', { name: 'Empresa C', devices: [], vpn: { driver: 'fortinet', config: { host: 'vpn.prueba.invalid', port: '443', username: 'u', password: 'p', use_otp: 'true' } } })
     const C = c.json.id
@@ -628,10 +650,13 @@ const moved = await (await fresh('/notes', null, { cookie: born.headers.get('set
 ok('en un PC nuevo se puede empezar desde una copia, una sola vez', born.status === 200 && moved.includes('get system status') && (await fresh('/restore', { text: before, password: PASSWORD })).status === 401, moved)
 await docker('rm', '-f', `${P}-hub-nuevo`)
 
+const visits = async () => (await api('GET', `/clients/${A}/history`)).json?.map(v => v.id).sort().join()
+const visited = await visits()
 compose('up', '-d', '--no-build', '--force-recreate', '--wait')
 ok('tras reiniciar el Hub pide la contraseña', (await api('GET', '/clients')).status === 401 && (await api('POST', '/login', { password: 'incorrecta' })).status === 401)
 await api('POST', '/login', { password: PASSWORD })
 ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).json?.length === 2 && (await api('GET', '/notes')).json?.[0]?.text === 'get system status' && (await api('GET', '/status')).json?.[B]?.state === 'connected')
+ok('el historial sobrevive al reinicio', !!visited && await visits() === visited, visited)
 for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
 ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
 const again = await open(B, b.json.devices[0])

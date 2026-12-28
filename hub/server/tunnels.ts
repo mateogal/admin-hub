@@ -1,6 +1,7 @@
 // Puertos locales temporales para usar un equipo desde un programa externo, a través de su VPN.
 import { createCipheriv } from 'node:crypto'
 import { connect, createServer, type Server, type Socket } from 'node:net'
+import * as history from './history.ts'
 import { HttpError, type Device } from './types.ts'
 
 const [first, last] = (process.env.NATIVE_PORTS ?? '8430-8449').split('-').map(Number)
@@ -83,14 +84,14 @@ export async function openTunnel(client: string, relay: string, d: Device, login
   const server = createServer({ pauseOnConnect: true }, local => {
     if (login) server.close()
     clearTimeout(timer)
-    const remote = connect({ host: relay, port: 4823 })
+    const remote = connect({ host: relay, port: 4823 }), use = history.enter(client, d, 'pc')
     for (const s of [local, remote]) {
       sockets.add(s)
       s.setNoDelay(true)
       s.setKeepAlive(true, 30_000)
       s.on('error', () => {})
       s.on('close', () => {
-        sockets.delete(s); local.destroy(); remote.destroy()
+        sockets.delete(s); local.destroy(); remote.destroy(); use.leave()
         if (!sockets.size) { if (login) close(); else arm(IDLE) }
       })
     }
@@ -99,6 +100,8 @@ export async function openTunnel(client: string, relay: string, d: Device, login
       try {
         if (login) await vncLogin(remote, local, d.password)
         local.pipe(remote); remote.pipe(local)
+        // Recién cuando el equipo contesta: el relevo acepta la conexión aunque el equipo esté apagado.
+        if (login) use.touch(); else remote.once('data', use.touch)
       } catch (e) { console.error('VNC externo:', (e as Error).message); local.destroy() }
     })
   })
@@ -131,15 +134,15 @@ async function socksTarget(local: Socket) {
   }
   const port = (await r.read(2)).readUInt16BE()
   r.release()
-  return `${host} ${port}\n`
+  return { host, port }
 }
 
 const proxies = new Map<string, number>()
 /**
  * Proxy SOCKS5 en 127.0.0.1 que sale por la VPN del cliente, para usar el navegador del PC. Queda abierto
- * mientras dure la VPN. Cada cliente recibe siempre el mismo puerto si está libre: un navegador ya abierto lo conserva.
+ * mientras dure la VPN. `find` dice qué equipo es una dirección, para el historial. Cada cliente recibe siempre el mismo puerto si está libre: un navegador ya abierto lo conserva.
  */
-export async function openProxy(client: string, relay: string, net: number): Promise<number> {
+export async function openProxy(client: string, relay: string, net: number, find: (host: string, port: number) => Device | undefined): Promise<number> {
   const known = proxies.get(client)
   if (known && open.get(known)?.client === client) return known
   const count = last - first + 1
@@ -157,15 +160,18 @@ export async function openProxy(client: string, relay: string, net: number): Pro
     }
     track(local)
     const slow = setTimeout(() => local.destroy(), 15_000)
-    socksTarget(local).then(target => {
+    socksTarget(local).then(({ host, port }) => {
       if (local.destroyed) return
+      const use = history.enter(client, find(host, port), 'navegador')
       remote = connect({ host: relay, port: 4823 })
       track(remote)
       remote.once('connect', () => {
-        remote!.write(target)
+        remote!.write(`${host} ${port}\n`)
         local.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
         local.pipe(remote!); remote!.pipe(local)
+        remote!.once('data', use.touch)
       })
+      remote.on('close', use.leave)
     }, () => { local.end() }).finally(() => clearTimeout(slow))
   })
   const close = () => {

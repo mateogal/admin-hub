@@ -63,6 +63,9 @@ export interface Note { id: string; title: string; text: string; updated: number
 /** Comando guardado para las consolas. Sin `client`, sirve para todos. */
 export interface Command { id: string; name: string; text: string; client?: string }
 
+/** Una entrada del historial. `via`: sesión en la web, programa del PC o navegador del PC. `device` puede ya no existir: por eso guarda su nombre. */
+export interface Visit { id: string; client: string; device?: string; name: string; protocol: Protocol; via: 'web' | 'pc' | 'navegador'; start: number; end: number }
+
 export interface Client {
   id: string
   name: string

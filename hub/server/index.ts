@@ -11,6 +11,7 @@ import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
 import * as files from './files.ts'
 import * as gateway from './gateway.ts'
+import * as history from './history.ts'
 import * as keys from './keys.ts'
 import * as launch from './launch.ts'
 import * as reconnect from './reconnect.ts'
@@ -228,8 +229,13 @@ app.delete('/api/clients/:id', async (req, res) => {
     const kept = vault.commands().filter(c => c.client !== id)
     vault.commands().splice(0, Infinity, ...kept)
   })
+  await history.remove(id)
   res.json({ ok: true })
 })
+
+app.get('/api/clients/:id/history', (req, res) => { res.json(history.list(vault.client(req.params.id).id)) })
+app.delete('/api/clients/:id/history', async (req, res) => { await history.remove(vault.client(req.params.id).id); res.json({ ok: true }) })
+app.delete('/api/clients/:id/history/:visit', async (req, res) => { await history.remove(vault.client(req.params.id).id, req.params.visit); res.json({ ok: true }) })
 
 app.post('/api/clients/:id/connect', async (req, res) => {
   const c = vault.client(req.params.id)
@@ -358,7 +364,7 @@ app.get(`${FILES}/download`, async (req, res) => {
 async function browserPass(c: Client, d?: Device) {
   await gateway.requireConnected(c)
   await gateway.attachHub(c)
-  const port = await openProxy(c.id, gateway.vpnHost(c), c.net)
+  const port = await openProxy(c.id, gateway.vpnHost(c), c.net, (host, port) => vault.clients().find(x => x.id === c.id)?.devices.find(x => x.protocol === 'web' && x.host === host && x.port === port))
   const secure = d?.https !== false
   const url = d ? `${secure ? 'https' : 'http'}://${d.host}${d.port === (secure ? 443 : 80) ? '' : `:${d.port}`}/` : ''
   return { port, token: launch.create({ tipo: 'navegador', puerto: String(port), cliente: c.id, url }) }
@@ -374,7 +380,8 @@ app.post('/api/clients/:id/devices/:device/native', async (req, res) => {
   if (d.protocol === 'ssh' || d.protocol === 'telnet') {
     const t = await gateway.openTerminal(c, d)
     if (d.protocol === 'ssh') watchHostKey(c, d, t.hostKey)
-    res.json({ token: launch.create({ tipo: 'terminal', contenedor: t.container, nombre }) })
+    const visit = () => { const use = history.enter(c.id, d, 'pc'); use.touch(); void t.ended.then(used => (used ? use.leave() : use.cancel())) }
+    res.json({ token: launch.create({ tipo: 'terminal', contenedor: t.container, nombre }, visit) })
     return
   }
   const login = d.protocol === 'vnc' && !!d.password
@@ -479,6 +486,7 @@ async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSear
   } finally { clearInterval(alive) }
 }
 
+const INPUT = /(^|;)(3\.key|5\.mouse|5\.touch),/
 const server = createServer(app)
 server.requestTimeout = 0   // subir un archivo grande puede llevar más de los 5 minutos que da Node
 const wss = new WebSocketServer({ noServer: true, handleProtocols: () => 'guacamole', maxPayload: 8 << 20 })
@@ -495,6 +503,10 @@ server.on('upgrade', async (req, socket, head) => {
     await gateway.attachHub(client)
     const id = sid(req), allowed = () => sessions.get(id)?.locked === false
     wss.handleUpgrade(req, socket, head, ws => {
+      // Cuenta desde que alguien usa el teclado o el mouse: una sesión que no llegó a abrir no recibe nada.
+      const use = history.enter(client.id, device, 'web')
+      ws.on('message', m => { if (allowed() && INPUT.test(m.toString())) use.touch() })
+      ws.on('close', use.leave)
       ws.on('close', track(client.id, () => { ws.send(encode('', 'x') + encode('error', 'Se cortó la VPN', CUT)); ws.close() }))
       if (device.protocol === 'ssh') void openSsh(ws, client, device, url.searchParams, allowed)
       else bridge(ws, gateway.vpnHost(client), device, url.searchParams, allowed)
@@ -505,8 +517,9 @@ await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
 gateway.pruneImages()
 backup.watch()
 reconnect.watch()
+history.watch()
 updates.cleanup().catch(e => console.error('Limpieza:', e.message))
 // Un error suelto no puede tirar el Hub: cerraría las sesiones y volvería a pedir la contraseña.
 process.on('unhandledRejection', e => console.error('Error sin atender:', e))
 server.listen(8420, '0.0.0.0', () => console.log('Admin Hub listo en el puerto 8420'))
-process.on('SIGTERM', () => { server.close(); process.exit(0) })
+process.on('SIGTERM', () => { server.close(); void history.flush().finally(() => process.exit(0)) })

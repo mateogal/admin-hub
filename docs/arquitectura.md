@@ -55,6 +55,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Comandos** (`commands.ts`): una sola lista en el archivo cifrado; `client` limita uno a su cliente y se borra con él. El servidor quita los caracteres de control. La web los escribe en la sesión tecla por tecla (`Session.tsx`), igual en la terminal clásica y en la gráfica.
 
+**Historial** (`history.ts`): cada conexión avisa con `enter`, `touch` y `leave`. En la web `touch` es una tecla o el mouse; en los puertos locales y el proxy, la primera respuesta del equipo, porque el relevo acepta la conexión aunque esté apagado; en la terminal del PC, que el asistente tomó el pase. Las visitas en curso viven en memoria y se guardan a los segundos de empezar, cada 10 minutos, al terminar y con `SIGTERM`. Los tiempos se prueban con un reloj simulado en `lab/historial.mjs`.
+
 **Notas** (`/notes`): bloc general, en el mismo archivo cifrado que los clientes. Cada guardado indica la versión de la que parte; si otra pestaña guardó antes, responde 409 y la web pregunta cuál queda.
 
 **Instalar** (`instalar.cmd`, `instalar.sh`): funcionan sueltos y se pueden repetir. Si ya hay un Hub en el equipo, siguen con esa copia, porque dos usarían los mismos contenedores. Escriben en `.env` solo si los puertos de siempre están ocupados.
@@ -86,6 +88,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `hub/server/drivers.ts` | Lectura y construcción de plugins |
 | `hub/server/guac.ts` | Protocolo de `guacd` |
 | `hub/server/commands.ts`, `hub/web/src/Commands.tsx` | Comandos guardados |
+| `hub/server/history.ts`, `hub/web/src/History.tsx` | Historial de cada cliente |
 | `hub/server/files.ts`, `hub/server/sftp.ts` | Archivos por SSH y RDP |
 | `hub/server/tunnels.ts` | Puertos locales e inicio de sesión VNC |
 | `hub/server/launch.ts` | Pases de un solo uso |
