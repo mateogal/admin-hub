@@ -378,11 +378,50 @@ const gui = await Promise.all([[A, a], [B, b]].map(([id, c]) => graphical(id, c.
 ok('aplicación gráfica por SSH en ambos clientes a la vez', gui.every(g => g.ok), gui.map(g => g.found).join('\n---\n'))
 ok('la consola gráfica no expone la contraseña y se borra al cerrar', gui.every(g => !g.leak && g.left === 0), JSON.stringify(gui.map(g => [g.leak, g.left])))
 
+// Identidad del servidor en la terminal clásica: con otro puerto, y en un equipo que ya se conocía por la consola gráfica.
+await docker('exec', `${P}-srv-b`, '/usr/sbin/sshd', '-p', '2222')
+/** Abre la terminal clásica y espera a que el servidor registre el ingreso: la pantalla aparece antes de iniciar sesión. */
+const classic = (client, srv, d) => new Promise(done => {
+  const inside = () => docker('exec', `${P}-srv-${srv}`, 'bash', '-c', 'pgrep -fc "tecnico@pts" || true').then(Number)
+  void inside().then(before => {
+    const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
+    let over = false
+    const end = async r => { if (over) return; over = true; ws.close(); for (let i = 0; i < 20 && await inside() > before; i++) await sleep(200); done(r) }
+    ws.onmessage = e => { const m = /5\.error,(\d+)\.([\s\S]*)/.exec(e.data); if (m) return void end(m[2].slice(0, m[1]) + (m[2].slice(m[1]) === ',3.512;' ? '' : ' (con otro código)')); if (/10\.disconnect;/.test(e.data)) return void end('se despidió sin motivo'); for (const y of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) ws.send(`4.sync,${y[1]};`) }
+    ws.onclose = () => void end('cerrada')
+    void (async () => { for (let i = 0; i < 60 && !over; i++) { if (await inside() > before) return end('ok'); await sleep(300) } void end('no entró') })()
+  })
+})
+const classicOf = c => c.json.devices.find(d => d.protocol === 'ssh' && !d.x11)
+const addB = async d => (await api('POST', `/clients/${B}/devices`, { device: { protocol: 'ssh', host: '192.168.1.10', username: 'tecnico', password: 'lab-tecnico', ...d } })).json.devices.at(-1)
+const deviceB = async id => (await api('GET', '/clients')).json.find(c => c.id === B).devices.find(d => d.id === id)
+const [other22, mixed] = [await addB({ name: 'Otro puerto', port: 2222, x11: false }), await addB({ name: 'Mixto', x11: true })]
+const firstSeen = [await classic(B, 'b', other22), await classic(B, 'b', other22), await api('GET', `/clients/${B}/devices/${mixed.id}/files?path=/home`)]
+for (let i = 0; i < 40 && !(await deviceB(mixed.id)).hasHostKey; i++) await sleep(250)
+await api('PUT', `/clients/${B}/devices/${mixed.id}`, { device: { ...await deviceB(mixed.id), x11: false } })
+const mixedOpen = [await classic(B, 'b', mixed), await classic(B, 'b', mixed), await classic(A, 'a', classicOf(a))]
+ok('la terminal clásica comprueba y recuerda la identidad del servidor', firstSeen[0] === 'ok' && firstSeen[1] === 'ok' && firstSeen[2].status === 200 && mixedOpen.join() === 'ok,ok,ok' && (await deviceB(other22.id)).hasHostKey && (await deviceB(classicOf(b).id)).hasHostKey && !/ecdsa-sha2|webKey/.test((await api('GET', '/clients')).text), JSON.stringify([firstSeen, mixedOpen]))
+
 // Si alguien reemplaza el servidor, no se le envía la contraseña.
 for (let i = 0; i < 20; i++) { if ((await api('GET', '/clients')).json.find(c => c.id === B).devices.find(d => d.id === sshOf(b).id).hasHostKey) break; await sleep(500) }
 await docker('exec', `${P}-srv-b`, 'bash', '-c', 'rm /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; pkill -o sshd; sleep 0.5; /usr/sbin/sshd')
 const fake = await shell((await args((await native(B, sshOf(b))).token)).contenedor, 'hostname\n')
 ok('rechaza un servidor SSH con otra identidad', /IDENTIFICATION HAS CHANGED/.test(fake) && !fake.includes(hostB + '\n'), fake)
+
+const CHANGED = /otra identidad.*servidor”\.$/
+const sshd = (...keys) => docker('exec', `${P}-srv-b`, 'bash', '-c', `pkill sshd; sleep 0.5; : > /tmp/sshd.log; /usr/sbin/sshd -E /tmp/sshd.log ${keys.map(k => `-h /etc/ssh/ssh_host_${k}_key`).join(' ')}`)
+await sshd()
+const swapped = [await classic(B, 'b', classicOf(b)), await classic(B, 'b', mixed)]
+// Tampoco si el impostor ofrece solo un tipo de clave que nunca se había visto.
+await sshd('rsa')
+const onlyRsa = await classic(B, 'b', classicOf(b)), tried = await docker('exec', `${P}-srv-b`, 'bash', '-c', 'grep -c "password for" /tmp/sshd.log || true')
+await sshd()
+const forgot = await api('PUT', `/clients/${B}/devices/${classicOf(b).id}`, { device: { ...await deviceB(classicOf(b).id), forgetHost: true }, master: PASSWORD })
+const again22 = [await classic(B, 'b', classicOf(b)), await classic(B, 'b', classicOf(b))]
+ok('la terminal clásica rechaza otra identidad sin enviar la contraseña', swapped.every(r => CHANGED.test(r)) && CHANGED.test(onlyRsa) && tried === '0' && forgot.status === 200 && again22.join() === 'ok,ok', JSON.stringify([swapped, onlyRsa, tried, forgot.status, again22]))
+await docker('exec', `${P}-srv-b`, 'bash', '-c', '/usr/sbin/sshd -p 2222')
+for (const d of [other22, mixed]) await api('DELETE', `/clients/${B}/devices/${d.id}`)
+
 
 const images = (await docker('images', '--format', '{{.Repository}}:{{.Tag}}')).split('\n')
 const mine = images.filter(i => i.startsWith(`${P}/`) && !i.endsWith(':000000000002'))
@@ -399,6 +438,61 @@ const probe = await Promise.all([docker('exec', `${P}-srv-a`, 'timeout', '3', 'b
 ok('la red del cliente no llega al motor de sesiones', probe.every(p => p === 'cerrado'), probe.join())
 ok('los secretos no quedan en el contenedor', /^no/.test(await from(A, 'test -e /hub/cfg && echo si || echo no')) && !(await docker('inspect', `${P}-vpn-${B}`)).includes('lab-psk'))
 
+// VPN que se caen solas.
+const status = async id => (await api('GET', '/status')).json[id] ?? { state: 'disconnected' }
+const until = async (id, want, ms = 60_000) => { const end = Date.now() + ms; let s; do { s = await status(id); if (want(s)) return s; await sleep(250) } while (Date.now() < end); return { ...s, late: true } }
+/** Sesión que queda abierta; `end` se cumple con el código con el que la cortó el Hub. */
+const hang = (client, d) => {
+  const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
+  const s = { ws, code: '' }, alive = setInterval(() => { if (ws.readyState === 1) ws.send('3.nop;') }, 2000)   // como el navegador
+  s.end = Promise.race([new Promise(done => { ws.onclose = () => { clearInterval(alive); s.code ||= 'cerrada'; done(s.code) } }), sleep(120_000).then(() => 'sigue abierta')])
+  s.up = Promise.race([sleep(25_000), new Promise(done => { ws.onmessage = e => { const m = /5\.error,\d+\.[^,]*,\d+\.(\d+)/.exec(e.data); if (m) s.code = m[1]; for (const y of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) { ws.send(`4.sync,${y[1]};`); done() } } })])
+  return s
+}
+const vpnInfo = async id => { const [i] = JSON.parse(await docker('inspect', `${P}-vpn-${id}`)); return { started: i.State.StartedAt, id: i.Id } }
+const lostL2tp = async () => {
+  const s = hang(B, kind(b, 'rdp')), g = hang(B, sshOf(b)); await Promise.all([s.up, g.up])
+  await fetch(`${URL_}/api/clients/${B}/devices/${kind(b, 'rdp').id}/files?path=/&name=resto.txt`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream' }, body: 'sigue' })
+  const t = Date.now(), port = (await browser(B)).puerto, before = await vpnInfo(B)
+  await docker('exec', `${P}-srv-b`, 'pkill', 'pppd')
+  const fell = await until(B, x => x.retrying), codes = await Promise.all([s.end, g.end]), back = await until(B, x => x.state === 'connected')
+  const secs = Math.round((Date.now() - t) / 1000), now = await vpnInfo(B)
+  const page = await socks(Number(port), '192.168.1.10', 80, 'GET / HTTP/1.0\r\n\r\n')
+  const list = await api('GET', `/clients/${B}/devices/${kind(b, 'rdp').id}/files?path=/`), rdp = await open(B, kind(b, 'rdp')), left = await from(B, 'ls /run/hub /hub')
+  ok(`una VPN L2TP caída se reconecta sola y conserva puertos y archivos (${secs} s)`, fell.retrying && codes.join() === '767,767' && !back.late && now.id === before.id && now.started !== before.started && /EMPRESA B/.test(page) && /resto\.txt/.test(list.text) && rdp === 'ok' && !/cfg|secret/.test(left), JSON.stringify([fell, codes, back, page.slice(0, 80), list.text, rdp, left]))
+  // Clave cambiada en el servidor: no insiste.
+  await docker('exec', `${P}-srv-b`, 'bash', '-c', `cp /etc/ppp/chap-secrets /tmp/chap; echo 'tecnico * "otra" *' > /etc/ppp/chap-secrets; pkill pppd`)
+  const refused = await until(B, x => /rechazó/.test(x.message ?? ''), 90_000), one = await vpnInfo(B)
+  await sleep(8000)
+  const same = (await vpnInfo(B)).started === one.started
+  await docker('exec', `${P}-srv-b`, 'cp', '/tmp/chap', '/etc/ppp/chap-secrets')
+  await api('POST', `/clients/${B}/connect`, {})
+  const byHand = await until(B, x => x.state === 'connected')
+  ok('si el servidor rechaza la clave no insiste, y se puede reintentar a mano', refused.retrying && same && !byHand.late, JSON.stringify([refused, same, byHand]))
+}
+const lostWireguard = async () => {
+  // Sin respuesta, pero con el programa vivo: puede volver solo, así que no se cortan las sesiones.
+  const s = hang(A, kind(a, 'vnc')); await s.up
+  const before = await vpnInfo(A), swap = (x, y) => docker('exec', `${P}-vpn-${A}`, 'mv', `/driver/${x}`, `/driver/${y}`)
+  await swap('status', 'guardado')
+  const mute = await until(A, x => x.retrying)
+  await swap('guardado', 'status')
+  const healed = await until(A, x => x.state === 'connected'), alive = s.code === '' && s.ws.readyState === 1
+  ok('si la VPN se recupera sola no corta las sesiones', mute.retrying && !healed.late && alive && (await vpnInfo(A)).started === before.started, JSON.stringify([mute, healed, s.code]))
+  await docker('exec', `${P}-vpn-${A}`, 'ip', 'link', 'del', 'wg0')
+  const code = await s.end
+  await until(A, x => x.state === 'connected'); const vnc = await open(A, kind(a, 'vnc'))
+  await docker('exec', `${P}-vpn-${A}`, 'ip', 'link', 'del', 'wg0')
+  const waiting = await until(A, x => x.retrying)
+  await api('POST', `/clients/${A}/disconnect`, {})
+  await sleep(7000)
+  const stay = await status(A)
+  await api('POST', `/clients/${A}/connect`, {})
+  const up = await until(A, x => x.state === 'connected')
+  ok('cancelar la reconexión la detiene', code === '767' && vnc === 'ok' && waiting.retrying && stay.state === 'disconnected' && !up.late, JSON.stringify([code, vnc, waiting, stay, up]))
+}
+await Promise.all([lostL2tp(), lostWireguard()])
+
 // Fortinet IPsec contra un FortiGate simulado, con las otras dos VPN conectadas y la misma IP remota.
 const fort = { host: '198.19.0.20', psk: 'lab-psk', username: 'tecnico', password: 'lab ipsec 1', routes: '192.168.1.0/24' }
 const f = await api('POST', '/clients', { name: 'Empresa F', devices: [dev[0], dev[2]], vpn: { driver: 'fortinet-ipsec', config: fort } })
@@ -413,6 +507,9 @@ const v2 = await dial()
 const [rf, rdpF, sshF] = [await banner(F), await open(F, f.json.devices[0]), await open(F, f.json.devices[1])]
 ok('Fortinet IPsec con IKEv2', /^connected/.test(v2) && /SSH-.*dev ipsec0/s.test(rf) && rdpF === 'ok' && sshF === 'ok', [v2, rf, rdpF, sshF].join(' | '))
 ok('usa el DNS del FortiGate y no deja credenciales', /10\.77\.0\.1/.test(await from(F, 'cat /etc/resolv.conf')) && !/cfg|secret/.test(await from(F, 'ls /run/hub')))
+await docker('exec', `${P}-srv-c`, 'ipsec', 'down', 'v2')
+const fellF = await until(F, x => x.state !== 'connected'), backF = await until(F, x => x.state === 'connected' || x.state === 'error')
+ok('una VPN Fortinet IPsec caída se reconecta sola', !fellF.late && backF.state === 'connected' && /SSH-.*dev ipsec0/s.test(await banner(F)) && /10\.77\.0\.1/.test(await from(F, 'cat /etc/resolv.conf')) && (await classic(F, 'c', f.json.devices[1])) === 'ok', JSON.stringify([fellF, backF]))
 const extra = (host, port) => ({ protocol: 'ssh', name: `${host} ${port}`, host, port })
 const wider = await edit(F, c => { c.devices.push(extra('192.168.1.10', 81), extra('10.9.9.9', 22), extra('192.168.1.77', 22), extra('no-existe.lab', 22)) }, { master: PASSWORD })
 const reach = await api('POST', `/clients/${F}/check`, {})
@@ -433,6 +530,9 @@ const old = { ikev1: 'true', use_otp: 'true', username: 'soporte1', password: 'l
 await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
 const v1 = await dial(old, { otp: '654321' })
 ok('Fortinet IPsec con IKEv1 y doble factor', /^connected/.test(v1) && /SSH-/.test(await banner(F)), v1)
+await docker('exec', `${P}-srv-c`, 'ipsec', 'down', 'v1')
+const code2 = await until(F, x => x.state === 'error')
+ok('una VPN con código avisa que hay que conectarla a mano', /pide un código/.test(code2.message ?? ''), JSON.stringify(code2))
 await docker('network', 'disconnect', `${P}-${F}`, `${P}-srv-c`)
 const wrong = await dial(null, { otp: '000000' })
 ok('explica si el FortiGate rechaza la clave', /^error .*rechazó el acceso/.test(wrong), wrong)

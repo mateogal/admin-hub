@@ -51,6 +51,8 @@ export interface Device {
   x11?: boolean
   /** Identidad conocida del servidor SSH (líneas de known_hosts). */
   hostKey?: string
+  /** La clave con la que ese servidor se presenta a guacd ("tipo base64"), para la terminal clásica. */
+  webKey?: string
   /** Clave generada por el Hub; la privada está en `privateKey`. */
   keyInfo?: { type: KeyType; publicKey: string; installed: boolean }
 }
@@ -72,7 +74,8 @@ export interface Client {
 }
 
 export type VpnState = 'disconnected' | 'connecting' | 'connected' | 'error'
-export interface VpnStatus { state: VpnState; message?: string }
+/** `retrying`: se cayó y espera para reconectarse sola. */
+export interface VpnStatus { state: VpnState; message?: string; retrying?: boolean }
 
 export class HttpError extends Error {
   status: number

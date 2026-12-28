@@ -6,7 +6,7 @@ Creá una carpeta en `drivers/` (minúsculas, números y guiones). Aparece en el
 |---|---|
 | `driver.json` | Nombre y campos del formulario |
 | `Dockerfile` | `FROM adminhub/driver-base`, el programa de la VPN y un `HEALTHCHECK` |
-| `connect` | Conecta y queda en primer plano. Si termina, la VPN se considera caída |
+| `connect` | Conecta y queda en primer plano. Si termina, la VPN se considera caída y el Hub la reconecta |
 | `status` | Devuelve 0 cuando el túnel está activo; lo usa el `HEALTHCHECK` |
 
 El ejemplo más corto es [`drivers/fortinet`](../drivers/fortinet). Para algo basado en IPsec, partí de [`drivers/fortinet-ipsec`](../drivers/fortinet-ipsec): usa strongSwan con una interfaz VTI, así `add_routes` funciona igual que en los demás.
@@ -51,6 +51,8 @@ set -euo pipefail
 | `set_dns "ip dominio"` | Configura el DNS |
 
 - Los archivos temporales con secretos van en `$SECRET` (memoria). Esa carpeta y la configuración se borran cuando `status` da 0: leé antes todo lo que necesites, y no las uses para reconectar.
+- Si una VPN activa se cae, el Hub **reinicia** el contenedor: `connect` vuelve a correr con la configuración completa, pero con los archivos que haya dejado en el disco. `/run` y `/etc/resolv.conf` se restablecen solos.
+- Si el servidor rechaza la clave, que el error diga "usuario" o "contraseña": así el Hub no insiste y no bloquea al usuario.
 - Usá `|| true` en los comandos que pueden fallar sin que importe: `set -e` termina el script.
 - No reemplaces `/etc/resolv.conf`: escribilo con `set_dns`, porque lo comparte `guacd`.
 

@@ -51,7 +51,9 @@ function settings(d: Device, timezone: string): Record<string, string> {
       // Los archivos los maneja el Hub en esa carpeta; el equipo la ve como una unidad.
       'enable-drive': 'true', 'drive-name': 'AdminHub', 'drive-path': drivePath(d), 'create-drive-path': 'true', 'disable-download': 'true', 'disable-upload': 'true',
     }
-    case 'ssh': return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30' }
+    case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30',
+      // guacd corta antes de enviar la contraseña si el servidor no se presenta con esta clave.
+      'host-key': `${d.port === 22 ? d.host : `[${d.host}]:${d.port}`} ${d.webKey}` }
     case 'telnet': return { ...common, 'font-size': '13', 'color-scheme': 'gray-black' }
     default: return common
   }
@@ -65,26 +67,36 @@ export function screenSize(q: URLSearchParams) {
 /** Lo que el navegador responde solo, sin que nadie toque nada. */
 const PASSIVE = /^(4\.sync,\d+\.\d+(,\d+\.\d+)?;|3\.nop;|3\.ack,\d+\.\d+,\d+\.[\w ]*,\d+\.\d+;)+$/
 
-/** Mientras `allowed` da falso (Hub bloqueado), la sesión sigue viva pero no recibe teclado, mouse ni portapapeles. */
-export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams, allowed: () => boolean) {
+/** Código propio: la web espera a que vuelva la VPN y abre la sesión de nuevo. */
+export const CUT = '767'
+
+/** Mientras `allowed` da falso (Hub bloqueado), la sesión sigue viva pero no recibe teclado, mouse ni portapapeles. `why` explica un error de guacd, que no dice el motivo. */
+export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams, allowed: () => boolean, why?: () => Promise<string>) {
   const { w, h } = screenSize(q)
   const timezone = /^[\w/+-]{1,64}$/.test(q.get('tz') ?? '') ? q.get('tz')! : 'UTC'
   const sock = connect({ host, port: 4822 })
   const decoder = new StringDecoder('utf8')
   const parser = new Parser()
-  let ready = false
+  let ready = false, asking = false
 
-  const fail = (msg: string) => {
-    if (ws.readyState === ws.OPEN) ws.send(encode('', 'x') + encode('error', msg, '519'))
+  // Con 512, la web muestra el mensaje tal cual; los demás códigos los traduce ella.
+  const fail = (msg: string, code = '512') => {
+    if (ws.readyState === ws.OPEN) ws.send(encode('', 'x') + encode('error', msg, code))
     ws.close(); sock.destroy()
   }
   sock.setNoDelay(true)
   sock.setTimeout(15000, () => { if (!ready) fail('El motor de sesiones no respondió') })
   sock.on('connect', () => sock.write(encode('select', device.protocol)))
   sock.on('data', chunk => {
+    if (asking) return   // lo que sigue es la despedida de guacd: con ella, el navegador cerraría antes de recibir el motivo
     try {
       let out = ''
       for (const [raw, [op, ...args]] of parser.push(decoder.write(chunk))) {
+        if (ready && op === 'error' && args[1] === '512' && why) {
+          asking = true
+          void why().catch(() => '').then(m => fail(m || args[0]))
+          return
+        }
         if (ready) { out += raw; continue }
         if (op === 'args') {
           const v = settings(device, timezone)
@@ -95,7 +107,7 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
             encode('connect', ...args.map((a, i) => (i === 0 && a.startsWith('VERSION_') ? 'VERSION_1_5_0' : v[a] ?? ''))))
         } else if (op === 'ready') {
           ready = true; sock.setTimeout(0); out += encode('', args[0])
-        } else if (op === 'error') return fail(args[0])
+        } else if (op === 'error') return fail(args[0], args[1])
       }
       if (out && ws.readyState === ws.OPEN) {
         if (ws.bufferedAmount > 4 << 20) sock.pause()
@@ -104,7 +116,7 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
     } catch (e) { fail((e as Error).message) }
   })
   sock.on('error', () => fail('No se pudo abrir la sesión. ¿Sigue conectada la VPN?'))
-  sock.on('close', () => ws.close())
+  sock.on('close', () => { if (!asking) ws.close() })
 
   ws.on('message', m => {
     const text = m.toString()

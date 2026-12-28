@@ -140,6 +140,12 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 
 Tras 30 minutos sin uso, el Hub se bloquea solo. En ese caso las sesiones abiertas siguen detrás, sin aceptar teclado ni mouse, y al ingresar la contraseña seguís donde estabas. El tiempo se cambia en **Ajustes**. No cuenta lo que hagas en otros programas del PC.
 
+### Si se corta una VPN
+
+El Hub la vuelve a conectar solo y después abre de nuevo las sesiones que tenías en pestañas. Escritorio remoto suele seguir donde estaba; en SSH empieza una terminal nueva. **Reintentar ahora** no espera al próximo intento y **Cancelar** los detiene.
+
+No reconecta sola una VPN que pide un código, ni insiste si el servidor rechaza tu usuario dos veces, para no bloquearlo. Tampoco después de reiniciar la PC o Docker.
+
 ### Navegador en la red del cliente
 
 Con la VPN conectada, **Navegador** abre el navegador de tu PC en una ventana que sale por esa VPN. Escribí la IP como si estuvieras en la oficina del cliente. Si entrás seguido a una página, cargala como equipo de tipo **Web** y se abre con un clic.
@@ -290,7 +296,7 @@ Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda 
 - **Las claves guardadas no se pueden ver ni exportar**: ni la web, ni la API, ni los registros las devuelven. Solo se pueden reemplazar o borrar.
 - Cambiar el destino de una clave guardada exige la contraseña maestra, para que nadie la desvíe a otro servidor.
 - Las claves se borran del contenedor de la VPN apenas conecta. Las claves SSH pasan a un agente, que firma pero no las entrega.
-- SSH recuerda la identidad de cada servidor y corta la conexión si cambia. La terminal clásica (sin X11) no lo verifica.
+- SSH recuerda la identidad de cada servidor desde la primera conexión y, si cambia, corta antes de enviar tu clave.
 - Las carpetas se leen con los permisos de tu usuario, solo mientras usás la web, y los documentos no se modifican ni se copian. Lo único que escribe el asistente son las [copias de seguridad](#copias-de-seguridad), cifradas, en la carpeta que elijas. Al actualizar, solo ejecuta Git y Docker Compose en la carpeta del proyecto, y solo si lo pedís desde la web. El asistente termina al tocar **Bloquear** o tras 30 minutos sin uso.
 - El proxy de **Navegador** no pide clave y queda abierto mientras dure la VPN: otros programas de tu equipo podrían usarlo para llegar a la red del cliente. No da acceso a las claves guardadas ni a los servicios internos del Hub.
 - Mientras usás un programa del PC o un puerto local, otros programas de tu equipo pueden conectarse a ese puerto. El de VNC, que ya inicia sesión, acepta una sola conexión.

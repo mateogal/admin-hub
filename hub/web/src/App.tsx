@@ -120,8 +120,9 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
 
   /** Conecta la VPN si hace falta. Pide el código de doble factor cuando el plugin lo indica. */
   const connect = useCallback(async (c: PublicClient): Promise<boolean> => {
-    const s = statuses[c.id]?.state
-    if (s === 'connected' || s === 'connecting') return true
+    const s = statuses[c.id]
+    // Si está esperando para reconectarse, se intenta ya mismo.
+    if (s?.state === 'connected' || (s?.state === 'connecting' && !s.retrying)) return true
     const fields = drivers.find(d => d.id === c.vpn.driver)?.fields.filter(f => f.ask && (!f.askIf || c.vpn.config[f.askIf] === 'true')) ?? []
     if (fields.length) return new Promise(done => setAsking({ client: c, fields, done }))
     try { await api('POST', `/clients/${c.id}/connect`, {}); await refresh(); return true } catch (e) { fail(e); return false }
@@ -289,7 +290,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
         if (!c) return null
         if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
-        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} files={filing.includes(t.key)} onFiles={open => showFiles(t.key, open)} />
+        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} files={filing.includes(t.key)} onFiles={open => showFiles(t.key, open)} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}

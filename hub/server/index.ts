@@ -12,8 +12,9 @@ import * as files from './files.ts'
 import * as gateway from './gateway.ts'
 import * as keys from './keys.ts'
 import * as launch from './launch.ts'
-import { openProxy, openTunnel } from './tunnels.ts'
-import { bridge, encode, screenSize } from './guac.ts'
+import * as reconnect from './reconnect.ts'
+import { openProxy, openTunnel, track } from './tunnels.ts'
+import { bridge, CUT, encode, screenSize } from './guac.ts'
 import * as updates from './updates.ts'
 import * as vault from './vault.ts'
 import { HttpError, type Client, type Device, type Driver } from './types.ts'
@@ -97,7 +98,7 @@ app.post('/api/restore', async (req, res) => {
   const text = req.body?.name ? await backup.read(String(req.body.name)) : String(req.body?.text ?? '')
   const before = vault.clients().map(c => c.id)
   if (!(await master(req.body?.password, p => vault.restore(text, p)))) throw new HttpError(400, 'Esa no es la contraseña maestra con la que se hizo la copia')
-  for (const id of before) if (!vault.clients().some(c => c.id === id)) await gateway.destroy(id).catch(e => console.error('Restaurar:', e.message))
+  for (const id of before) if (!vault.clients().some(c => c.id === id)) { reconnect.forget(id); await gateway.destroy(id).catch(e => console.error('Restaurar:', e.message)) }
   sessions.clear()
   login(req, res)
 })
@@ -214,17 +215,22 @@ app.put('/api/clients/:id/notes', async (req, res) => {
 })
 app.delete('/api/clients/:id', async (req, res) => {
   const { id } = vault.client(req.params.id)
+  reconnect.forget(id)
   await gateway.destroy(id)
   await vault.change(all => { all.splice(all.findIndex(c => c.id === id), 1) })
   res.json({ ok: true })
 })
 
 app.post('/api/clients/:id/connect', async (req, res) => {
-  await gateway.connect(vault.client(req.params.id), req.body?.answers ?? {})
+  const c = vault.client(req.params.id)
+  reconnect.forget(c.id)
+  await gateway.connect(c, req.body?.answers ?? {})
   res.status(202).json({ ok: true })
 })
 app.post('/api/clients/:id/disconnect', async (req, res) => {
-  await gateway.disconnect(vault.client(req.params.id).id)
+  const { id } = vault.client(req.params.id)
+  reconnect.forget(id)
+  await gateway.disconnect(id)
   res.json({ ok: true })
 })
 app.post('/api/clients/:id/check', async (req, res) => { res.json(await gateway.reach(vault.client(req.params.id), req.body?.force === true)) })
@@ -285,6 +291,21 @@ function watchHostKey(c: Client, d: Device, read: () => Promise<string>) {
     const seen = await read().catch(() => '')
     if (seen || ++tries > 60) { clearInterval(t); await remember(c.id, d.id, seen).catch(() => {}) }
   }, 3000)
+}
+
+/** Comprueba que el servidor sea el conocido y devuelve el equipo con la clave que tiene que exigir guacd. */
+async function identified(c: Client, d: Device): Promise<Device> {
+  const seen = await gateway.identity(c, d)
+  const [, type, key] = seen.hostKey.trim().split('\n')[0].split(' ')
+  if (!key) throw files.explain(seen.text)
+  const webKey = `${type} ${key}`
+  if (d.webKey && d.webKey !== webKey) throw new HttpError(502, files.CHANGED)
+  if (!d.webKey) await vault.change(() => {
+    const now = vault.clients().find(x => x.id === c.id)?.devices.find(x => x.id === d.id)
+    // Si editaron el equipo mientras tanto, esta identidad puede ser de otro servidor.
+    if (now && now.host === d.host && now.port === d.port && now.hostKey === d.hostKey) { now.webKey = webKey; now.hostKey ??= seen.hostKey }
+  })
+  return { ...d, webKey }
 }
 
 // Archivos de una sesión SSH o RDP.
@@ -422,23 +443,28 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) ? `Error interno: ${err?.message ?? err}` : err.message })
 })
 
-async function openGraphical(ws: WebSocket, client: Client, device: Device, q: URLSearchParams, allowed: () => boolean) {
+async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSearchParams, allowed: () => boolean) {
   let closed = false
   let close: (() => Promise<void>) | undefined
-  const end = () => { close?.().catch(e => console.error('Consola gráfica:', e.message)); close = undefined }
+  const end = () => { close?.().catch(e => console.error('Consola SSH:', e.message)); close = undefined }
   ws.on('close', () => { closed = true; end() })
   ws.on('error', () => {})
-  // La primera vez se construye la imagen: mantiene viva la conexión mientras tanto.
+  // La primera vez se construye la imagen y se averigua la identidad: mantiene viva la conexión mientras tanto.
   ws.send(encode('', 'x'))
   const alive = setInterval(() => { if (!closed) ws.send(encode('nop')) }, 4000)
   try {
+    if (!gateway.usesX11(device)) {
+      const known = device.webKey ? device : await identified(client, device)
+      if (!closed) bridge(ws, gateway.vpnHost(client), known, q, allowed, () => identified(client, known).then(() => '', e => e.message))
+      return
+    }
     const { w, h } = screenSize(q)
     const x = await gateway.openX11(client, device, `${w}x${h}`)
     close = x.close
     if (closed) end()
     else { watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q, allowed) }
   } catch (e) {
-    console.error('Consola gráfica:', (e as Error).message)
+    console.error('Consola SSH:', (e as Error).message)
     if (!closed) { ws.send(encode('error', (e as Error).message, '512')); ws.close() }
   } finally { clearInterval(alive) }
 }
@@ -459,7 +485,8 @@ server.on('upgrade', async (req, socket, head) => {
     await gateway.attachHub(client)
     const id = sid(req), allowed = () => sessions.get(id)?.locked === false
     wss.handleUpgrade(req, socket, head, ws => {
-      if (gateway.usesX11(device)) void openGraphical(ws, client, device, url.searchParams, allowed)
+      ws.on('close', track(client.id, () => { ws.send(encode('', 'x') + encode('error', 'Se cortó la VPN', CUT)); ws.close() }))
+      if (device.protocol === 'ssh') void openSsh(ws, client, device, url.searchParams, allowed)
       else bridge(ws, gateway.vpnHost(client), device, url.searchParams, allowed)
     })
   } catch (e) { console.error('Túnel:', (e as Error).message); deny('502 Bad Gateway') }
@@ -467,6 +494,7 @@ server.on('upgrade', async (req, socket, head) => {
 await gateway.cleanup().catch(e => console.error('Limpieza:', e.message))
 gateway.pruneImages()
 backup.watch()
+reconnect.watch()
 updates.cleanup().catch(e => console.error('Limpieza:', e.message))
 // Un error suelto no puede tirar el Hub: cerraría las sesiones y volvería a pedir la contraseña.
 process.on('unhandledRejection', e => console.error('Error sin atender:', e))

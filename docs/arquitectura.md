@@ -23,6 +23,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | Redes 198.18.0.0/15 | Rango reservado para pruebas: no coincide con redes de clientes |
 | El estado se lee de Docker | El `HEALTHCHECK` del plugin dice si el túnel está activo; las VPN sobreviven al reinicio del Hub |
 | Los archivos por SSH van por una conexión propia, no por `guacd` | `guacd` manda bloques de 6 KB de a uno: con 50 ms de demora no pasa de 120 KB/s. Además, si el equipo no admite SFTP, cortaría la terminal |
+| Al reconectar se reinician los contenedores, no se rehacen | Conservan los puertos locales, el registro y los archivos de la unidad de RDP |
+| La identidad de un servidor SSH se averigua antes de abrir la terminal clásica | `guacd` sabe exigir una clave, pero no informa cuál vio. Por eso `identity.sh` la pide en su mismo orden de preferencia, sin iniciar sesión |
 | El bloqueo por inactividad no cierra las sesiones | Cortaría procesos en curso por SSH. La web queda tapada y `guac.ts` descarta el teclado, el mouse y el portapapeles hasta ingresar la contraseña |
 | Un único archivo cifrado, sin base de datos | Pocos datos; copia de seguridad trivial y nada legible en disco |
 | Consola SSH en un contenedor propio | `guacd` no soporta X11: `ssh -Y` corre sobre una pantalla virtual (Xvnc) que `guacd` muestra por VNC |
@@ -38,6 +40,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 ## Recorridos
 
 **Conectar** (`gateway.connect`): construir la imagen si cambió → cargar módulos del kernel → borrar contenedores anteriores → asegurar la red → crear el contenedor VPN, copiar la configuración e iniciar → iniciar `guacd`. Es asíncrono: la web consulta `/api/status`.
+
+**Reconectar** (`reconnect.ts`): cada 3 segundos mira las VPN que estuvieron activas. Si el programa terminó, avisa a las sesiones web con el código 767 y reintenta: a los 3, 10, 20 y 30 segundos, cada minuto durante media hora y después cada 5. Si sigue vivo pero sin respuesta (WireGuard), espera un minuto sin cortar nada, porque puede recuperarse solo. Lo que se cortó o conectó a mano deja de vigilarse.
 
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
@@ -76,6 +80,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `hub/server/backup.ts` | Copias de seguridad |
 | `hub/server/clients.ts` | Validación del formulario y vista pública sin secretos |
 | `hub/server/gateway.ts` | Redes y contenedores de cada cliente |
+| `hub/server/reconnect.ts` | Reconexión de las VPN caídas |
 | `hub/server/drivers.ts` | Lectura y construcción de plugins |
 | `hub/server/guac.ts` | Protocolo de `guacd` |
 | `hub/server/files.ts`, `hub/server/sftp.ts` | Archivos por SSH y RDP |
@@ -104,4 +109,5 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 - El relevo (`relay.sh`) rechaza 127.0.0.0/8, 169.254.0.0/16 y 198.18.0.0/15 después de resolver el nombre: una página del navegador no puede llegar a `guacd` ni a la red del Hub.
 - El firewall del contenedor VPN rechaza lo que entra desde la red del cliente; solo el Hub llega a `guacd`.
 - Los archivos de documentación que podrían ejecutar código en el navegador (HTML, SVG) no tienen vista rápida.
+- Ninguna sesión SSH envía una clave a un servidor con otra identidad. En la terminal clásica lo exige `guacd` con `host-key`; sin esa clave, el Hub no abre la sesión.
 - `ssh -Y` da al servidor acceso a la pantalla: por eso cada sesión tiene la suya.

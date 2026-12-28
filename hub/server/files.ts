@@ -17,8 +17,9 @@ setInterval(() => { for (const l of links.values()) if (!l.busy && Date.now() - 
 
 const fingerprint = (d: Device) => createHash('sha256').update(JSON.stringify([d.host, d.port, d.username, d.password, d.privateKey, d.hostKey ?? ''])).digest('hex')
 
-function explain(text: string) {
-  if (/IDENTIFICATION HAS CHANGED|Host key verification failed/.test(text)) return new HttpError(502, 'El servidor se presentó con otra identidad. Verificalo con el cliente antes de seguir')
+export const CHANGED = 'El servidor se presentó con otra identidad y no se le envió ninguna clave. Consultalo con el cliente. Si lo reinstalaron, editá el equipo y marcá “Olvidar la identidad del servidor”.'
+export function explain(text: string) {
+  if (/IDENTIFICATION HAS CHANGED|Host key verification failed/.test(text)) return new HttpError(502, CHANGED)
   if (/Permission denied|Too many authentication/.test(text)) return new HttpError(422, 'El equipo rechazó el usuario o la contraseña')
   if (/subsystem request failed|sftp-server/i.test(text)) return new HttpError(502, 'Este equipo no admite pasar archivos por SSH (SFTP)')
   if (/timed out|refused|No route|resolve/i.test(text)) return new HttpError(502, 'No se pudo llegar al equipo. Revisá la IP, el puerto y que esté encendido')

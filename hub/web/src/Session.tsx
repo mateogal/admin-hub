@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import Guacamole from 'guacamole-common-js'
 import { dropped, Files } from './Files.tsx'
-import { Spinner } from './ui.tsx'
+import { Action, Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
 
 const LABELS: Record<string, string> = { username: 'Usuario', password: 'Contraseña', domain: 'Dominio' }
@@ -10,18 +10,26 @@ const ERRORS: Record<number, string> = {
   0x0208: 'El equipo no está disponible.', 0x0202: 'El equipo no respondió a tiempo.', 0x0301: 'Usuario o contraseña incorrectos.',
   0x0303: 'El equipo rechazó el acceso.', 0x0205: 'Otra sesión tomó el control de este equipo.', 0x020a: 'La sesión se cerró por inactividad.', 0x020b: 'El equipo cerró la sesión.',
 }
-interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => void
+interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => unknown
+  /** Se cortó la VPN: actualiza el estado que se muestra. */
+  onCut: () => Promise<unknown>
   /** Panel de archivos a la vista. */
   files: boolean; onFiles: (open: boolean) => void }
+/** El Hub avisa con este código que se cortó la VPN (`CUT` en guac.ts). */
+const CUT = 767
 /** Protocolos por los que se pueden pasar archivos. */
 export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn, files, onFiles }: Props) {
+export function Session({ client, device, vpn, visible, onRetryVpn, onCut, files, onFiles }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
   const retry = () => { if (vpn.state !== 'connected') { setStarted(false); onRetryVpn() } setAttempt(a => a + 1) }
+  // Si se cae la VPN, la sesión se abre de nuevo cuando vuelve. Primero se actualiza el estado: el que hay todavía puede decir "conectada".
+  const [cut, setCut] = useState(false)
+  const lost = useCallback(() => { void onCut().then(() => setCut(true)) }, [onCut])
+  useEffect(() => { if (cut && vpn.state === 'connected') { setCut(false); setAttempt(a => a + 1) } }, [cut, vpn.state])
   // Una vez abierto queda montado, para no cortar lo que se está subiendo.
   const [used, setUsed] = useState(files)
   useEffect(() => { if (files) setUsed(true) }, [files])
@@ -35,10 +43,11 @@ export function Session({ client, device, vpn, visible, onRetryVpn, files, onFil
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
       onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onFiles(true) } }}>
       <div className="stage">
-      {started ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} />
+      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
-              ? <><Spinner /><h2>Conectando la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre solo cuando esté lista.</p></>
+              ? <><Spinner /><h2>{cut ? 'Reconectando' : 'Conectando'} la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre {cut ? 'de nuevo ' : ''}solo cuando esté lista.</p>
+                {vpn.retrying && <Action onClick={onRetryVpn}>Reintentar ahora</Action>}</>
               : <><h2>La VPN de {client.name} no está conectada</h2><p>{vpn.message}</p><button className="primary" onClick={onRetryVpn}>Conectar VPN</button></>}
           </div>}
       </div>
@@ -48,7 +57,7 @@ export function Session({ client, device, vpn, visible, onRetryVpn, files, onFil
   )
 }
 
-function Screen({ client, device, visible, onRetry }: { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void }) {
+function Screen({ client, device, visible, onRetry, onCut }: { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const guac = useRef<any>(null)
   const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening')
@@ -67,7 +76,8 @@ function Screen({ client, device, visible, onRetry }: { client: PublicClient; de
       if (w && h && el.clientWidth) display.scale(Math.min(1, el.clientWidth / w, el.clientHeight / h))
     }
     display.onresize = fit
-    const onError = (s: any) => { setError(ERRORS[s.code] ?? s.message ?? 'Se perdió la conexión.'); setState('closed') }
+    let over = false
+    const onError = (s: any) => { if (s.code === CUT) { over = true; onCut() } if (over) return; setError(ERRORS[s.code] ?? s.message ?? 'Se perdió la conexión.'); setState('closed') }
     g.onerror = onError
     tunnel.onerror = onError
     g.onstatechange = (s: number) => { if (s === 3) setState('open'); if (s === 5) setState('closed') }

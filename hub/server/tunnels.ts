@@ -180,6 +180,19 @@ export async function openProxy(client: string, relay: string, net: number): Pro
   return port
 }
 
+const sessions = new Map<string, Set<() => void>>()
+/** Anota una sesión web, para avisarle si se corta su VPN. Devuelve cómo borrarla de la lista. */
+export function track(client: string, cut: () => void) {
+  const all = sessions.get(client) ?? new Set()
+  sessions.set(client, all.add(cut))
+  return () => { all.delete(cut) }
+}
+/** Se cortó la VPN: termina las conexiones, que ya no llegan a nada. Los puertos siguen escuchando para cuando vuelva. */
+export function dropSessions(client: string) {
+  for (const t of [...open.values()]) if (t.client === client) for (const s of [...t.sockets]) s.destroy()
+  for (const cut of [...sessions.get(client) ?? []]) cut()
+}
+
 export function closeTunnels(client: string) {
   for (const t of [...open.values()]) if (t.client === client) t.close()
 }

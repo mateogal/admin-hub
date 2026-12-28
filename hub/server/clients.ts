@@ -53,7 +53,7 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
       id: prev?.id ?? newId(), protocol, host, port, name: str(d.name, 80).trim() || host,
       username: str(d.username), password: str(d.password) || (d.forgetPassword === true ? '' : prev?.password) || '', domain: str(d.domain),
       privateKey: newKey || prev?.privateKey || '', keyInfo: newKey ? undefined : prev?.keyInfo,
-      hostKey: moved || vpnChanged || d.forgetHost === true ? undefined : prev?.hostKey,
+      ...(!moved && !vpnChanged && d.forgetHost !== true && { hostKey: prev?.hostKey, webKey: prev?.webKey }),
       keyboard: typeof d.keyboard === 'string' && /^[a-z-]{2,30}$/.test(d.keyboard) ? d.keyboard : 'es-latam-qwerty',
       ignoreCert: d.ignoreCert !== false, autoOpen: d.autoOpen === true, x11: d.x11 !== false,
       ...(inside && { folder: inside }),
@@ -89,7 +89,7 @@ export function arrange(c: Client, given: { from?: unknown; name?: unknown; devi
 }
 
 /** Un equipo guardado, como llegaría del formulario: sin secretos, para que `parse` conserve los suyos. */
-const bare = ({ password, privateKey, hostKey, keyInfo, ...d }: Device) => d
+const bare = ({ password, privateKey, hostKey, webKey, keyInfo, ...d }: Device) => d
 
 /** Cambia, agrega (sin `id`) o borra (sin `device`) un equipo, con las mismas reglas que el resto del cliente. */
 export function parseDevice(drivers: Driver[], all: Client[], old: Client, id: string | undefined, device: unknown) {
@@ -113,6 +113,6 @@ export function publicView(c: Client, drivers: Driver[]) {
       config: Object.fromEntries(Object.entries(c.vpn.config).filter(([k]) => known.has(k) && !secret.has(k))),
       saved: Object.keys(c.vpn.config).filter(k => secret.has(k)),
     },
-    devices: c.devices.map(({ password, privateKey, hostKey, ...d }) => ({ ...d, x11: d.x11 !== false, hasPassword: !!password, hasKey: !!privateKey, hasHostKey: !!hostKey })),
+    devices: c.devices.map(({ password, privateKey, hostKey, webKey, ...d }) => ({ ...d, x11: d.x11 !== false, hasPassword: !!password, hasKey: !!privateKey, hasHostKey: !!hostKey })),
   }
 }

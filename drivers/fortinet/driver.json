@@ -4,6 +4,7 @@
   "order": 10,
   "devices": ["/dev/ppp", "/dev/net/tun"],
   "modules": ["ppp_async"],
+  "sysctls": { "net.ipv4.tcp_retries2": "8" },
   "fields": [
     { "key": "host", "label": "Servidor", "type": "text", "required": true, "placeholder": "vpn.cliente.com" },
     { "key": "port", "label": "Puerto", "type": "number", "default": "443" },

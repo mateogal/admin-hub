@@ -11,6 +11,10 @@ done
 # Solo el Hub puede hablar con guacd (4822) y con el relé (4823); nunca la red remota.
 iptables -A INPUT -i eth0 -s "$HUB_IP" -p tcp --dport 4822:4823 -j ACCEPT
 
+# Al reconectar se reinicia este contenedor: el DNS del cliente no sirve para encontrar el servidor de la VPN.
+if [ -e /hub/resolv.conf ]; then cat /hub/resolv.conf > /etc/resolv.conf; else cp /etc/resolv.conf /hub/resolv.conf; fi
+
+find /run -xdev \( -type f -o -type s -o -type p \) -delete   # restos del arranque anterior
 mkdir -p -m 700 /run/hub /run/hub/secret
 if [ -d /hub/cfg ]; then
   cp -r /hub/cfg /run/hub/cfg      # /run/hub es tmpfs: los secretos quedan solo en memoria

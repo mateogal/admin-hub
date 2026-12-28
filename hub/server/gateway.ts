@@ -7,12 +7,12 @@ import Docker from 'dockerode'
 import tar from 'tar-stream'
 import * as drivers from './drivers.ts'
 import { closeTunnels } from './tunnels.ts'
-import { HttpError, type Client, type Device, type VpnStatus } from './types.ts'
+import { HttpError, type Client, type Device, type Driver, type Field, type VpnStatus } from './types.ts'
 
 export const docker = new Docker()
 export const PREFIX = process.env.HUB_PREFIX ?? 'adminhub'
 export const GUACD = 'guacamole/guacd:1.6.0'
-const LABEL = `${PREFIX}.client`
+const LABEL = `${PREFIX}.client`, DRIVER = `${PREFIX}.driver`
 
 // 198.18.0.0/15 está reservado para pruebas: no choca con redes reales de clientes.
 const base = (process.env.HUB_SUBNET_BASE ?? '198.18.0.0').split('.').reduce((n, o) => n * 256 + Number(o), 0)
@@ -104,15 +104,27 @@ function configTar(values: Record<string, string>, dir = 'hub/cfg', uid = 0) {
 /** En segundo plano: que falle no afecta a nadie. */
 export const pruneImages = () => { drivers.prune(docker).catch(e => console.error('Limpieza de imágenes:', e.message)) }
 
-export async function connect(c: Client, answers: Record<string, string>) {
+async function driverOf(c: Client) {
   const driver = (await drivers.list()).find(d => d.id === c.vpn.driver)
   if (!driver) throw new HttpError(400, `Falta el plugin de VPN '${c.vpn.driver}'`)
+  return driver
+}
+const needed = (c: Client, f: Field) => !!f.ask && (!f.askIf || c.vpn.config[f.askIf] === 'true')
+/** Pide algo en cada conexión (un código): no se puede conectar sin la persona. */
+export const asks = async (c: Client) => (await driverOf(c)).fields.some(f => needed(c, f))
+
+function valuesOf(c: Client, driver: Driver, answers: Record<string, string>) {
   const values: Record<string, string> = {}
   for (const f of driver.fields) {
     const v = f.ask ? answers[f.key] : c.vpn.config[f.key]
-    if (f.ask && !v && (!f.askIf || c.vpn.config[f.askIf] === 'true')) throw new HttpError(400, `Falta: ${f.label}`)
+    if (!v && needed(c, f)) throw new HttpError(400, `Falta: ${f.label}`)
     if (typeof v === 'string' && v) values[f.key] = f.type === 'textarea' ? v : v.replace(/[\r\n]/g, '').trim()
   }
+  return values
+}
+
+export async function connect(c: Client, answers: Record<string, string>) {
+  const driver = await driverOf(c), values = valuesOf(c, driver, answers)
   const gen = nextGen(c.id)
   local.set(c.id, { state: 'connecting', message: 'Preparando… La primera vez puede tardar unos minutos.' })
   void locked(c.id, async () => {
@@ -128,7 +140,7 @@ export async function connect(c: Client, answers: Record<string, string>) {
       await removeContainers(c.id)
       await ensureNetwork(c)
       const vpn = await docker.createContainer({
-        name: vpnName(c.id), Image: image, Labels: { [LABEL]: c.id, [`${PREFIX}.role`]: 'vpn' },
+        name: vpnName(c.id), Image: image, Labels: { [LABEL]: c.id, [`${PREFIX}.role`]: 'vpn', [DRIVER]: driver.id },
         Env: [`HUB_IP=${ip(c, 3)}`],
         HostConfig: {
           Init: true, CapAdd: ['NET_ADMIN'], NetworkMode: netName(c.id),
@@ -156,6 +168,45 @@ export async function connect(c: Client, answers: Record<string, string>) {
     }
   })
 }
+
+/**
+ * Reconecta una VPN caída. Reinicia sus contenedores en vez de rehacerlos: así siguen iguales los puertos locales,
+ * el registro y lo que haya en la unidad de los equipos RDP.
+ */
+export async function revive(c: Client) {
+  const vpn = docker.getContainer(vpnName(c.id)), guacd = docker.getContainer(guacdName(c.id))
+  const gen = nextGen(c.id), stale = () => generation.get(c.id) !== gen
+  local.set(c.id, { state: 'connecting', message: 'Reconectando…' })
+  try {
+    // Cambió el tipo de VPN, o la inició una versión anterior del Hub: hay que hacerla de nuevo.
+    const info = await vpn.inspect()
+    if (stale()) return
+    if (info.Config.Labels[DRIVER] !== c.vpn.driver) { await connect(c, {}); return }
+    const driver = await driverOf(c), values = valuesOf(c, driver, {})
+    await locked(c.id, async () => {
+      if (stale()) return
+      await loadModules(driver.modules)
+      await removeConsoles(`${LABEL}=${c.id}`)
+      await vpn.stop({ t: 3 }).catch(ignore(304))
+      await vpn.putArchive(configTar(values) as any, { path: '/' })
+      await vpn.start()
+      // guacd quedó en la red del contenedor anterior.
+      await guacd.restart({ t: 0 }).catch(async e => { if ((await vpn.inspect()).State.Running) throw e })
+      if (!stale()) local.delete(c.id)
+    })
+  } catch (e) {
+    console.error(`[${c.id}]`, (e as Error).message)
+    if (!stale()) local.delete(c.id)
+  }
+}
+/** Las que `reconnect.ts` va a levantar si se caen. */
+export const guarded = new Set<string>()
+export const FELL: VpnStatus = { state: 'connecting', retrying: true, message: 'Se cortó la conexión. Se reconecta sola.' }
+/** Hay una conexión o reconexión en curso. */
+export const working = (id: string) => local.get(id)?.state === 'connecting' && !local.get(id)!.retrying
+/** Estado a mostrar mientras se espera para reconectar. */
+export const hold = (id: string, s: VpnStatus) => { local.set(id, s) }
+export const release = (id: string) => { if (!working(id)) local.delete(id) }
 
 export const usesX11 = (d: Device) => d.protocol === 'ssh' && d.x11 !== false
 
@@ -204,6 +255,17 @@ async function hostKey(box: Docker.Container) {
   let text = ''
   for await (const entry of (stream as any).pipe(tar.extract())) for await (const chunk of entry) text += chunk
   return text.slice(0, 20_000)
+}
+
+/** Pregunta al servidor SSH por su identidad, sin iniciar sesión. Si ya era conocido, exige que sea el mismo. */
+export async function identity(c: Client, d: Device) {
+  const box = await consoleBox(c, { ...d, password: '', privateKey: '' }, '/x11/identity.sh', [])
+  try {
+    const timeout = setTimeout(() => { box.kill().catch(() => {}) }, 60_000)
+    await box.wait().finally(() => clearTimeout(timeout))
+    const text = demux(await box.logs({ stdout: true, stderr: true }) as unknown as Buffer)
+    return text.includes('IDENTIDAD') ? { hostKey: await hostKey(box), text: '' } : { hostKey: '', text }
+  } finally { await discard(box) }
 }
 
 /**
@@ -430,23 +492,28 @@ export async function destroy(id: string) {
   await net.remove().catch(ignore(404))
 }
 
-export async function statuses(): Promise<Record<string, VpnStatus>> {
+/** Lo que dice Docker. `stopped`: el programa de la VPN terminó. */
+export async function observed(): Promise<Record<string, VpnStatus & { stopped?: boolean }>> {
   const all = await docker.listContainers({ all: true, filters: { label: [`${PREFIX}.role=vpn`] } })
-  const out: Record<string, VpnStatus> = {}
+  const out: Record<string, VpnStatus & { stopped?: boolean }> = {}
   await Promise.all(all.map(async c => {
     const id = c.Labels[LABEL]
-    if (local.has(id)) return
-    if (c.State !== 'running') out[id] = { state: 'error', message: await lastError(id) }
+    if (working(id)) return
+    if (c.State !== 'running') out[id] = { state: 'error', message: await lastError(id), stopped: true }
     else if (c.Status.includes('(healthy)')) out[id] = { state: 'connected' }
     else if (c.Status.includes('(unhealthy)')) out[id] = { state: 'error', message: 'La VPN no responde. Mirá el registro.' }
     else out[id] = { state: 'connecting', message: 'Estableciendo túnel…' }
   }))
+  return out
+}
+export async function statuses(): Promise<Record<string, VpnStatus>> {
+  const out: Record<string, VpnStatus> = Object.fromEntries(Object.entries(await observed()).map(([id, { stopped, ...s }]) => [id, s.state === 'error' && guarded.has(id) ? FELL : s]))
   for (const [id, s] of local) out[id] = s
   return out
 }
 
-export async function logs(id: string): Promise<string> {
-  const buf = await docker.getContainer(vpnName(id)).logs({ stdout: true, stderr: true, tail: 200 }).catch(ignore(404, 409))
+export async function logs(id: string, since = 0): Promise<string> {
+  const buf = await docker.getContainer(vpnName(id)).logs({ stdout: true, stderr: true, tail: 200, since }).catch(ignore(404, 409))
   if (!buf) return ''
   return demux(buf as unknown as Buffer)
 }
@@ -459,6 +526,8 @@ export function demux(b: Buffer) {
 }
 
 async function lastError(id: string) {
-  const lines = (await logs(id)).trim().split('\n')
+  // Solo desde el último arranque: al reconectar, el registro conserva los errores anteriores.
+  const info = await docker.getContainer(vpnName(id)).inspect().catch(ignore(404))
+  const lines = (await logs(id, info ? Math.floor(Date.parse(info.State.StartedAt) / 1000) : 0)).trim().split('\n')
   return (lines.findLast(l => /error|fail|falló/i.test(l)) ?? lines.at(-1) ?? 'La VPN se cerró').replace(/^.*ERROR:\s*/, '').slice(0, 300)
 }

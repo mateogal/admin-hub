@@ -79,8 +79,9 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
         </div>
       </header>
       <p className="vpn" role="status">
-        {working ? <Spinner /> : <i className={`dot ${status.state}`} />} {driver?.name ?? c.vpn.driver} · {leaving ? 'Desconectando' : joining && !live ? 'Conectando' : STATE[status.state]}
+        {working ? <Spinner /> : <i className={`dot ${status.state}`} />} {driver?.name ?? c.vpn.driver} · {leaving ? 'Desconectando' : joining && !live ? 'Conectando' : status.retrying ? 'Reconectando' : STATE[status.state]}
         {!leaving && status.message && <span className={status.state === 'error' ? 'error' : 'muted'}> {status.message}</span>}
+        {status.retrying && <Action className="link" busy={joining === 'vpn'} disabled={blocked} onClick={() => join('vpn', onConnect)}>Reintentar ahora</Action>}
         {status.state !== 'disconnected' && <Action className="link" onClick={showLog}>Ver registro</Action>}
       </p>
       {log !== null && <div className="log"><pre>{log}</pre><Action onClick={showLog}>Actualizar</Action> <button onClick={() => setLog(null)}>Cerrar</button></div>}
