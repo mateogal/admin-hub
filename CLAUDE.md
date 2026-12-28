@@ -54,5 +54,6 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 - Un canal abierto con `attach` puede recibir basura al principio (el cuerpo del propio pedido): marcá dónde empieza lo válido, como `files.sh`.
 - Si se cierra una terminal con `docker exec`, el proceso sigue en el contenedor: lo cierra el asistente.
 - Si cambia la etiqueta de `FROM` en `hub/Dockerfile`, cambiá también `NODE_BASE`: con ella se detectan versiones nuevas.
+- `lab/run.mjs` corre en grupos simultáneos (`group`), cada uno con su propio cliente: una prueba nueva va en el grupo del cliente que usa y no debe tocar los demás. Los clientes de un grupo se borran con `drop`.
 - El laboratorio usa el prefijo `adminhublab` y la red 198.19.0.0/16 para no mezclarse con el Hub real.
 - En pruebas automáticas de navegador, mové el mouse antes de hacer clic en una sesión remota.
