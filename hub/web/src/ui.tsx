@@ -14,6 +14,8 @@ const ICONS = {
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z',
   home: 'm4 11 8-7 8 7v8a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z',
   plus: 'M12 5v14M5 12h14',
+  play: 'M8 5.5v13l10.5-6.5z',
+  terminal: 'm5 7 5 5-5 5M12 17h7',
   transfer: 'M8 4v15M4 8l4-4 4 4M16 20V5M12 16l4 4 4-4',
 }
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className={`icon i-${name}`} viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>

@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import * as assistant from './assistant.ts'
 import * as backup from './backup.ts'
 import * as clients from './clients.ts'
+import * as commands from './commands.ts'
 import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
 import * as files from './files.ts'
@@ -209,6 +210,11 @@ app.delete('/api/notes/:id', async (req, res) => {
   await vault.change(() => { vault.notes().splice(vault.notes().indexOf(note(req.params.id)), 1) })
   res.json({ ok: true })
 })
+// Comandos guardados
+app.get('/api/clients/:id/commands', (req, res) => { res.json(commands.list(vault.client(req.params.id).id)) })
+app.post('/api/commands', async (req, res) => { res.status(201).json(await commands.add(req.body)) })
+app.put('/api/commands/:id', async (req, res) => { res.json(await commands.edit(req.params.id, req.body)) })
+app.delete('/api/commands/:id', async (req, res) => { await commands.remove(req.params.id); res.json({ ok: true }) })
 app.put('/api/clients/:id/notes', async (req, res) => {
   await vault.change(() => { vault.client(req.params.id).notes = String(req.body?.notes ?? '').slice(0, 200_000) })
   res.json({ ok: true })
@@ -217,7 +223,11 @@ app.delete('/api/clients/:id', async (req, res) => {
   const { id } = vault.client(req.params.id)
   reconnect.forget(id)
   await gateway.destroy(id)
-  await vault.change(all => { all.splice(all.findIndex(c => c.id === id), 1) })
+  await vault.change(all => {
+    all.splice(all.findIndex(c => c.id === id), 1)
+    const kept = vault.commands().filter(c => c.client !== id)
+    vault.commands().splice(0, Infinity, ...kept)
+  })
   res.json({ ok: true })
 })
 

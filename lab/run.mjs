@@ -180,6 +180,15 @@ ok('guarda notas generales', saved1.json?.text === 'get system status' && (await
 ok('una pestaña vieja no pisa la nota', (await api('PUT', `/notes/${n1.id}`, { title: '', text: 'vieja', base: n1.updated })).status === 409 && (await api('GET', '/notes')).json[0].title === 'Comandos')
 const n2 = (await api('POST', '/notes', {})).json
 ok('elimina una sola nota', (await api('DELETE', `/notes/${n2.id}`)).status === 200 && (await api('GET', '/notes')).json.map(n => n.id).join() === n1.id && (await api('DELETE', `/notes/${n2.id}`)).status === 404)
+// Comandos guardados: los generales se ven en todos los clientes; los propios, solo en el suyo.
+const cmds = async id => (await api('GET', `/clients/${id}/commands`)).json.map(c => c.name).sort().join()
+const cmdAll = await api('POST', '/commands', { name: ' Disco ', text: '\r\ndf -h\r\n\techo "ñ"\u0007\u202e\u001b \n' }), cmdA = await api('POST', '/commands', { name: 'Propio', text: 'uptime', client: A })
+ok('guarda comandos sin caracteres ocultos', cmdAll.status === 201 && cmdAll.json.name === 'Disco' && cmdAll.json.text === 'df -h\n    echo "ñ"', cmdAll.text)
+const cmdSeen = [await cmds(A), await cmds(B)]
+await api('PUT', `/commands/${cmdA.json.id}`, { name: 'Propio', text: 'uptime -p' })
+ok('cada comando se ve donde corresponde', cmdSeen.join('|') === 'Disco,Propio|Disco' && await cmds(B) === 'Disco,Propio', cmdSeen.join('|'))
+const cmdBad = [await api('POST', '/commands', { name: 'x', text: ' \n' }), await api('POST', '/commands', { name: ' ', text: 'x' }), await api('POST', '/commands', { name: 'x', text: 'x'.repeat(4001) }), await api('POST', '/commands', { name: 'x', text: 'x', client: 'nadie' }), await api('PUT', '/commands/nada', { name: 'x', text: 'x' }), await api('DELETE', `/commands/${cmdA.json.id}`), await api('DELETE', `/commands/${cmdA.json.id}`)].map(r => r.status).join()
+ok('valida y elimina comandos', cmdBad === '400,400,400,404,404,200,404' && await cmds(A) === 'Disco', cmdBad)
 const one = (id, d) => `/clients/${id}/devices${d ? `/${d.id}` : ''}`
 const plus = await api('POST', one(A), { device: { protocol: 'ssh', name: 'Suelto', host: '192.168.1.10', username: 'tecnico', password: 'lab-tecnico' } })
 const loose = plus.json?.devices?.at(-1)
@@ -367,6 +376,7 @@ const dial = async (id, srv, ip, answers) => {
   await api('POST', `/clients/${id}/connect`, { answers })
   await plug(id, srv, ip)
   const s = await until(id, x => x.state === 'connected' || x.state === 'error', 120_000)
+  if (s.state === 'connected') await sleep(4000)   // el Hub mira cada 3 s: recién entonces la vigila y, si se cae, la reconecta
   return s.state + ' ' + (s.message ?? '')
 }
 /** Borra un cliente de prueba. Antes suelta su servidor: Docker no borra una red en uso. */
@@ -582,7 +592,9 @@ await Promise.all([
     await api('POST', `/clients/${C}/connect`, { answers: { otp: '123456' } })
     const why = (await until(C, x => x.state === 'error')).message
     ok('explica por qué falló una VPN', /No se pudo resolver/.test(why), why)
+    const orphan = (await api('POST', '/commands', { name: 'De C', text: 'x', client: C })).json.id
     await api('DELETE', `/clients/${C}`)
+    ok('borrar un cliente borra sus comandos y deja los generales', (await api('DELETE', `/commands/${orphan}`)).status === 404 && /Disco/.test(await cmds(A)), orphan)
     ok('borrar un cliente limpia Docker', !(await docker('ps', '-aq', '--filter', `label=${P}.client=${C}`)) && !(await docker('network', 'ls', '-q', '--filter', `label=${P}.client=${C}`)))
   }),
 ])

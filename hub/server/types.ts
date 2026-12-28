@@ -60,6 +60,9 @@ export interface Device {
 /** Nota del bloc general, sin relación con un cliente. */
 export interface Note { id: string; title: string; text: string; updated: number }
 
+/** Comando guardado para las consolas. Sin `client`, sirve para todos. */
+export interface Command { id: string; name: string; text: string; client?: string }
+
 export interface Client {
   id: string
   name: string

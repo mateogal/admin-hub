@@ -6,7 +6,8 @@ import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
 import { Notes } from './Notes.tsx'
-import { hasFiles, Session } from './Session.tsx'
+import { hasConsole } from './Commands.tsx'
+import { hasFiles, Session, type Panel } from './Session.tsx'
 import { Settings } from './Settings.tsx'
 import { Action, Icon, Loading, Spinner } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
@@ -70,8 +71,8 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const [query, setQuery] = useState('')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, setActive] = useState('home')
-  /** Pestañas con el panel de archivos a la vista. */
-  const [filing, setFiling] = useState<string[]>([])
+  /** Panel a la vista en cada pestaña. */
+  const [panels, setPanels] = useState<Record<string, Panel | undefined>>({})
   const [editing, setEditing] = useState<PublicClient | 'new' | null>(null)
   const [asking, setAsking] = useState<{ client: PublicClient; fields: Field[]; done: (ok: boolean) => void } | null>(null)
   const [toast, setToast] = useState('')
@@ -194,11 +195,12 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     setActive(key)
   }, [])
 
+  const showPanel = (key: string, panel?: Panel) => setPanels(p => ({ ...p, [key]: panel }))
   const close = (key: string) => {
     const i = tabs.findIndex(t => t.key === key)
     const rest = tabs.filter(t => t.key !== key)
     setTabs(rest)
-    setFiling(f => f.filter(k => k !== key))
+    showPanel(key)
     if (active === key) setActive(rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
   }
 
@@ -213,7 +215,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const folders = clients.map(c => c.docsPath).filter(Boolean)
   const now = tabs.find(t => t.key === active)
   const nowDevice = now?.kind === 'session' ? clients.find(c => c.id === now.client)?.devices.find(d => d.id === now.device) : undefined
-  const showFiles = (key: string, open: boolean) => setFiling(f => (open ? [...f.filter(k => k !== key), key] : f.filter(k => k !== key)))
+  const toggle = (panel: Panel) => showPanel(active, panels[active] === panel ? undefined : panel)
   const keyClient = key && clients.find(c => c.id === key.client)
   const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
   return (
@@ -231,7 +233,10 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
             </div>
           )
         })}
-        {now && hasFiles(nowDevice) && <button className="tab filing" aria-pressed={filing.includes(now.key)} title={`Pasar archivos entre este PC y ${now.title}`} onClick={() => showFiles(now.key, !filing.includes(now.key))}><Icon name="transfer" />Archivos</button>}
+        {now && (hasFiles(nowDevice) || hasConsole(nowDevice)) && <div className="panels">
+          {hasConsole(nowDevice) && <button className="tab" aria-pressed={panels[now.key] === 'commands'} title="Comandos guardados" onClick={() => toggle('commands')}><Icon name="terminal" />Comandos</button>}
+          {hasFiles(nowDevice) && <button className="tab" aria-pressed={panels[now.key] === 'files'} title={`Pasar archivos entre este PC y ${now.title}`} onClick={() => toggle('files')}><Icon name="transfer" />Archivos</button>}
+        </div>}
       </nav>
 
       <div className="home" hidden={active !== 'home'}>
@@ -290,7 +295,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
         if (!c) return null
         if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
-        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} files={filing.includes(t.key)} onFiles={open => showFiles(t.key, open)} />
+        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}

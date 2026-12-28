@@ -125,7 +125,8 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Abrirlo con un programa del PC | El ícono de la flecha, al lado del equipo, o `⋯` → **Abrir con…** |
 | Usarlo desde MobaXterm, WinSCP, etc. | `⋯` → **Usar en otro programa**: da una dirección `127.0.0.1:puerto` |
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
-| Guardar comandos o datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
+| Repetir un comando en SSH o Telnet | **Comandos**, arriba a la derecha de la sesión |
+| Guardar datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
 | Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
@@ -171,6 +172,16 @@ Con una sesión SSH o RDP abierta, arrastrá los archivos sobre ella o tocá **A
 - La unidad de RDP es un lugar de paso: el equipo no ve los discos de tu PC, y se vacía al desconectar la VPN. En un Linux con xrdp aparece como `thinclient_drives/GUACFS`.
 - Las carpetas no se pueden pasar enteras: comprimilas antes.
 - Cerrar el panel no corta una subida; cerrar la pestaña, sí.
+
+### Comandos guardados
+
+Con una sesión SSH o Telnet abierta, tocá **Comandos** y después **Nuevo comando**. Puede servir para todos los clientes o solo para ese.
+
+- Un clic lo **escribe** en la consola sin ejecutarlo, para que lo revises o lo completes. **▶** lo ejecuta.
+- Si tiene varias líneas, primero te las muestra: la consola las ejecuta una tras otra.
+- Se escribe donde esté el cursor. Si en la consola hay otro programa abierto (`vim`, `less`), lo recibe ese programa.
+- En un servidor sin idioma configurado (`LANG` vacío), la consola puede alterar las tildes, igual que al escribirlas a mano.
+- Quedan cifrados y entran en las copias de seguridad, pero se ven en la web: no escribas contraseñas.
 
 ### Inicio de sesión automático
 

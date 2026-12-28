@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import Guacamole from 'guacamole-common-js'
+import { Commands, hasConsole } from './Commands.tsx'
 import { dropped, Files } from './Files.tsx'
 import { Action, Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
@@ -13,15 +14,16 @@ const ERRORS: Record<number, string> = {
 interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => unknown
   /** Se cortó la VPN: actualiza el estado que se muestra. */
   onCut: () => Promise<unknown>
-  /** Panel de archivos a la vista. */
-  files: boolean; onFiles: (open: boolean) => void }
+  /** Panel a la vista, al costado de la sesión. */
+  panel?: Panel; onPanel: (panel?: Panel) => void }
+export type Panel = 'files' | 'commands'
 /** El Hub avisa con este código que se cortó la VPN (`CUT` en guac.ts). */
 const CUT = 767
 /** Protocolos por los que se pueden pasar archivos. */
 export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn, onCut, files, onFiles }: Props) {
+export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
@@ -31,8 +33,10 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, files
   const lost = useCallback(() => { void onCut().then(() => setCut(true)) }, [onCut])
   useEffect(() => { if (cut && vpn.state === 'connected') { setCut(false); setAttempt(a => a + 1) } }, [cut, vpn.state])
   // Una vez abierto queda montado, para no cortar lo que se está subiendo.
-  const [used, setUsed] = useState(files)
-  useEffect(() => { if (files) setUsed(true) }, [files])
+  const [used, setUsed] = useState<Panel[]>([])
+  useEffect(() => { if (panel) setUsed(u => (u.includes(panel) ? u : [...u, panel])) }, [panel])
+  const [type, setType] = useState<((text: string) => void) | null>(null)
+  const ready = useCallback((f: ((text: string) => void) | null) => setType(() => f), [])
   const [incoming, setIncoming] = useState<{ files: File[]; dirs: number } | null>(null)
   const [over, setOver] = useState(false)
   const taken = useCallback(() => setIncoming(null), [])
@@ -41,9 +45,9 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, files
   return (
     <div className="pane session" hidden={!visible} onDragEnter={drag} onDragOver={drag}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
-      onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onFiles(true) } }}>
+      onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onPanel('files') } }}>
       <div className="stage">
-      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} />
+      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} onReady={ready} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
               ? <><Spinner /><h2>{cut ? 'Reconectando' : 'Conectando'} la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre {cut ? 'de nuevo ' : ''}solo cuando esté lista.</p>
@@ -51,13 +55,20 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, files
               : <><h2>La VPN de {client.name} no está conectada</h2><p>{vpn.message}</p><button className="primary" onClick={onRetryVpn}>Conectar VPN</button></>}
           </div>}
       </div>
-      {can && used && <Files client={client} device={device} hidden={!files} incoming={incoming} onTaken={taken} onClose={() => onFiles(false)} />}
+      {can && used.includes('files') && <Files client={client} device={device} hidden={panel !== 'files'} incoming={incoming} onTaken={taken} onClose={() => onPanel()} />}
+      {hasConsole(device) && used.includes('commands') && <Commands client={client} type={type} hidden={panel !== 'commands' || !visible} onClose={() => onPanel()} />}
       {over && <div className="drop"><b>Soltá para pasar a {device.name}</b></div>}
     </div>
   )
 }
 
-function Screen({ client, device, visible, onRetry, onCut }: { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void }) {
+/** Código de tecla de X11 de un carácter. */
+const keysym = (ch: string) => { const n = ch.codePointAt(0)!; return ch === '\n' ? 0xff0d : n < 0x100 ? n : 0x1000000 | n }
+
+interface ScreenProps { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void
+  /** Entrega cómo escribir en la sesión mientras está abierta. */
+  onReady: (type: ((text: string) => void) | null) => void }
+function Screen({ client, device, visible, onRetry, onCut, onReady }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const guac = useRef<any>(null)
   const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening')
@@ -110,7 +121,9 @@ function Screen({ client, device, visible, onRetry, onCut }: { client: PublicCli
     display.showCursor(true)
     // El campo invisible recibe también tildes, ñ y composición (teclas muertas).
     const sink = new Guacamole.InputSink()
-    const input: HTMLElement = sink.getElement()
+    const input: HTMLTextAreaElement = sink.getElement()
+    // Al recibir el foco, la librería llama a `select` un instante después, y eso lo toma de nuevo: lo escrito en otro campo iría al equipo.
+    input.select = () => { if (document.activeElement === input) HTMLTextAreaElement.prototype.select.call(input) }
     el.appendChild(input)
     el.addEventListener('focus', focusInput)
     const keyboard = new Guacamole.Keyboard(input)
@@ -143,6 +156,15 @@ function Screen({ client, device, visible, onRetry, onCut }: { client: PublicCli
     }
   }, [])
   useEffect(() => { if (visible && state === 'open' && !required) box.current?.focus() }, [visible, state, required])
+
+  useEffect(() => {
+    if (state !== 'open' || required) return
+    onReady(text => {
+      for (const ch of text) { guac.current.sendKeyEvent(1, keysym(ch)); guac.current.sendKeyEvent(0, keysym(ch)) }
+      box.current?.focus()
+    })
+    return () => onReady(null)
+  }, [state, required, onReady])
 
   function answer(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
