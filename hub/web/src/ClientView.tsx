@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Docs } from './Docs.tsx'
 import { api, type Driver, type PublicClient, type PublicDevice, type VpnStatus } from './api.ts'
 import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
 import { FolderDialog } from './FolderDialog.tsx'
 import { TYPES } from './DeviceForm.tsx'
-import { Action, Icon, Spinner } from './ui.tsx'
+import { Action, Icon, Loading, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
 
 const STATE = { disconnected: 'Desconectada', connecting: 'Conectando', connected: 'Conectada', error: 'Con error' }
@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function ClientView({ client: c, folders, onFolder, driver, status, onEnter, onConnect, onDisconnect, onDevice, onNative, onBrowser, onChanged, onForm, onPort, onKey, onOriginal, onPreview, onEdit, onError }: Props) {
-  const [log, setLog] = useState<string | null>(null)
+  const [log, setLog] = useState(false)
   const auto = c.devices.filter(d => d.autoOpen)
   const live = status.state === 'connected' || status.state === 'connecting'
   const [leaving, setLeaving] = useState(false)
@@ -64,7 +64,6 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
   const join = async (how: 'enter' | 'vpn', run: () => unknown) => { setJoining(how); try { await run() } finally { setJoining('') } }
   const blocked = leaving || !!joining
   const working = blocked || status.state === 'connecting'
-  const showLog = () => api('GET', `/clients/${c.id}/logs`).then(r => setLog(r.text || 'Todavía no hay registro.'), onError)
 
   return (
     <article className="client-view" style={tint(c.hue)}>
@@ -82,9 +81,9 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
         {working ? <Spinner /> : <i className={`dot ${status.state}`} />} {driver?.name ?? c.vpn.driver} · {leaving ? 'Desconectando' : joining && !live ? 'Conectando' : status.retrying ? 'Reconectando' : STATE[status.state]}
         {!leaving && status.message && <span className={status.state === 'error' ? 'error' : 'muted'}> {status.message}</span>}
         {status.retrying && <Action className="link" busy={joining === 'vpn'} disabled={blocked} onClick={() => join('vpn', onConnect)}>Reintentar ahora</Action>}
-        {status.state !== 'disconnected' && <Action className="link" onClick={showLog}>Ver registro</Action>}
+        {(log || status.state !== 'disconnected') && <button className="link" aria-expanded={log} onClick={() => setLog(!log)}>{log ? 'Ocultar registro' : 'Ver registro'}</button>}
       </p>
-      {log !== null && <div className="log"><pre>{log}</pre><Action onClick={showLog}>Actualizar</Action> <button onClick={() => setLog(null)}>Cerrar</button></div>}
+      {log && <Log id={c.id} />}
 
       <div className="columns">
         <section>
@@ -134,6 +133,40 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
 
 const LIGHTS = { up: 'Disponible', down: 'No disponible', wait: 'Comprobando', off: 'Sin comprobar: la VPN está desconectada' }
 const Light = ({ state }: { state: keyof typeof LIGHTS }) => <i className={`light ${state}`} role="img" aria-label={LIGHTS[state]} title={LIGHTS[state]} />
+
+/** Registro de la VPN en vivo. Baja solo, salvo que la persona haya subido a leer o esté seleccionando texto. */
+function Log({ id }: { id: string }) {
+  const [text, setText] = useState<string | null>(null)
+  const [lost, setLost] = useState(false)
+  const box = useRef<HTMLPreElement>(null)
+  const follow = useRef(true)
+  useEffect(() => {
+    let timer = 0, open = true
+    const selecting = () => { const s = getSelection(); return !!s && !s.isCollapsed && !!box.current?.contains(s.anchorNode) }
+    const load = async () => {
+      if (!document.hidden && !selecting()) {
+        try {
+          const r = await api<{ text: string }>('GET', `/clients/${id}/logs`)
+          if (!open) return
+          // Al desconectar se borra el contenedor: queda a la vista lo último que dijo.
+          if (!selecting()) setText(old => r.text || old || '')
+          setLost(false)
+        } catch { if (open) setLost(true) }
+      }
+      if (open) timer = window.setTimeout(load, 1500)
+    }
+    void load()
+    return () => { open = false; clearTimeout(timer) }
+  }, [id])
+  useLayoutEffect(() => { const b = box.current; if (b && follow.current) b.scrollTop = b.scrollHeight }, [text])
+  if (text === null && !lost) return <div className="log"><Loading>Leyendo el registro…</Loading></div>
+  return (
+    <div className="log">
+      <pre ref={box} tabIndex={0} aria-label="Registro de la VPN" onScroll={e => { const b = e.currentTarget; follow.current = b.scrollHeight - b.scrollTop - b.clientHeight < 24 }}>{text || 'Todavía no hay registro.'}</pre>
+      <small className={lost ? 'error' : 'muted'}>{lost ? 'No se pudo leer el registro. Se sigue intentando.' : 'Se actualiza solo.'}</small>
+    </div>
+  )
+}
 
 function Notes({ client: c, onError }: { client: PublicClient; onError: (e: unknown) => void }) {
   const [text, setText] = useState(c.notes)

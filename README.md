@@ -283,7 +283,7 @@ Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda 
 | La VPN conecta, pero no llego a nada desde el PC | Cada VPN vive aislada dentro del Hub, para poder usar varias a la vez. Para páginas web, tocá **Navegador**; para lo demás, abrí el equipo desde el Hub o usá el [proxy del cliente](#navegador-en-la-red-del-cliente) |
 | El navegador del cliente dice que no hay conexión con el proxy | La VPN se desconectó. Conectala y volvé a tocar **Navegador** |
 | Un equipo no responde con la VPN conectada | La ficha dice el motivo debajo de cada equipo. **Comprobar** lo prueba de nuevo |
-| La VPN no conecta | **Ver registro** en la ficha del cliente |
+| La VPN no conecta | **Ver registro** en la ficha del cliente: se actualiza solo mientras conecta |
 | Fortinet rechaza el certificado | El registro muestra su huella. Verificala con el cliente antes de cargarla en *Más opciones de VPN* |
 | RDP escribe símbolos equivocados | *Opciones de RDP → Teclado*: debe coincidir con el del servidor |
 | En RDP no aparece la unidad **AdminHub** | El servidor puede tener bloqueada la redirección de unidades: es una directiva de Windows. Si la sesión ya estaba abierta antes de actualizar el Hub, cerrala y volvé a abrirla |
