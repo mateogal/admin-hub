@@ -380,7 +380,7 @@ app.post('/api/clients/:id/devices/:device/native', async (req, res) => {
   if (d.protocol === 'ssh' || d.protocol === 'telnet') {
     const t = await gateway.openTerminal(c, d)
     if (d.protocol === 'ssh') watchHostKey(c, d, t.hostKey)
-    const visit = () => { const use = history.enter(c.id, d, 'pc'); use.touch(); void t.ended.then(used => (used ? use.leave() : use.cancel())) }
+    const visit = () => { const use = history.enter(c.id, d, 'pc'); t.watch(use.touch, use.leave) }
     res.json({ token: launch.create({ tipo: 'terminal', contenedor: t.container, nombre }, visit) })
     return
   }
@@ -460,7 +460,10 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) ? `Error interno: ${err?.message ?? err}` : err.message })
 })
 
-async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSearchParams, allowed: () => boolean) {
+/** Lo que se sabe de una sesión web para el historial. */
+interface Visit { inside: boolean; failed: () => void }
+
+async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSearchParams, allowed: () => boolean, visit: Visit) {
   let closed = false
   let close: (() => Promise<void>) | undefined
   const end = () => { close?.().catch(e => console.error('Consola SSH:', e.message)); close = undefined }
@@ -472,14 +475,15 @@ async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSear
   try {
     if (!gateway.usesX11(device)) {
       const known = device.webKey ? device : await identified(client, device)
-      if (!closed) bridge(ws, gateway.vpnHost(client), known, q, allowed, () => identified(client, known).then(() => '', e => e.message))
+      if (!closed) bridge(ws, gateway.vpnHost(client), known, q, allowed, () => identified(client, known).then(() => '', e => e.message), visit.failed)
       return
     }
+    visit.inside = false   // la pantalla aparece antes de entrar al equipo
     const { w, h } = screenSize(q)
     const x = await gateway.openX11(client, device, `${w}x${h}`)
     close = x.close
     if (closed) end()
-    else { watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q, allowed) }
+    else { x.watch(() => { visit.inside = true }, () => { visit.inside = false }); watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q, allowed) }
   } catch (e) {
     console.error('Consola SSH:', (e as Error).message)
     if (!closed) { ws.send(encode('error', (e as Error).message, '512')); ws.close() }
@@ -503,13 +507,14 @@ server.on('upgrade', async (req, socket, head) => {
     await gateway.attachHub(client)
     const id = sid(req), allowed = () => sessions.get(id)?.locked === false
     wss.handleUpgrade(req, socket, head, ws => {
-      // Cuenta desde que alguien usa el teclado o el mouse: una sesión que no llegó a abrir no recibe nada.
-      const use = history.enter(client.id, device, 'web')
-      ws.on('message', m => { if (allowed() && INPUT.test(m.toString())) use.touch() })
+      // Cuenta desde que alguien usa el teclado o el mouse. Un error al empezar es un intento fallido, aunque se haya movido el mouse mientras tanto.
+      const use = history.enter(client.id, device, 'web'), opened = Date.now()
+      const visit: Visit = { inside: true, failed: () => { if (Date.now() - opened < 60_000) use.cancel() } }
+      ws.on('message', m => { if (visit.inside && allowed() && INPUT.test(m.toString())) use.touch() })
       ws.on('close', use.leave)
       ws.on('close', track(client.id, () => { ws.send(encode('', 'x') + encode('error', 'Se cortó la VPN', CUT)); ws.close() }))
-      if (device.protocol === 'ssh') void openSsh(ws, client, device, url.searchParams, allowed)
-      else bridge(ws, gateway.vpnHost(client), device, url.searchParams, allowed)
+      if (device.protocol === 'ssh') void openSsh(ws, client, device, url.searchParams, allowed, visit)
+      else bridge(ws, gateway.vpnHost(client), device, url.searchParams, allowed, () => gateway.unreachable(client, device), visit.failed)
     })
   } catch (e) { console.error('Túnel:', (e as Error).message); deny('502 Bad Gateway') }
 })

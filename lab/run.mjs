@@ -402,7 +402,7 @@ await Promise.all([
     let past = []
     for (let i = 0; i < 20 && (!past.length || past.some(v => v.open && v.via === 'pc')); i++) { await sleep(500); past = (await api('GET', `/clients/${A}/history`)).json }
     const mark = past.map(v => `${v.name}:${v.via}${v.open ? ':abierta' : ''}`).sort().join()
-    ok('el historial anota sesiones web y programas del PC', /listo/.test(typed) && unused.token && /Linux:pc,Linux:web/.test(mark) && /Linux clásico:pc(,|$)/.test(mark) && !/Apagado/.test(mark) && past.every(v => v.end - v.start >= 5000 && v.end - v.start < 120_000 && v.end <= Date.now()), JSON.stringify([mark, past, typed]))
+    ok('el historial anota sesiones web y programas del PC', /listo/.test(typed) && unused.token && /Linux:pc,Linux:web/.test(mark) && /Linux clásico:pc(,|$)/.test(mark) && !/Apagado/.test(mark) && past.every(v => (v.via === 'navegador' || v.end - v.start >= 5000) && v.end - v.start < 120_000 && v.end <= Date.now()), JSON.stringify([mark, past, typed]))
     const gone = past.find(v => v.name === 'Linux clásico' && v.via === 'pc')
     const wiped = await api('DELETE', `/clients/${A}/history/${gone?.id}`)
     ok('se puede quitar una entrada', wiped.status === 200 && !(await api('GET', `/clients/${A}/history`)).json.some(v => v.id === gone.id) && !/Linux:pc/.test(JSON.stringify((await api('GET', `/clients/${B}/history`)).json.map(v => `${v.name}:${v.via}`))), wiped.text)
@@ -592,6 +592,57 @@ await Promise.all([
   group('Fortinet con IKEv1', async () => {
     const v1 = await dial(G, 'd', '198.19.0.36', { otp: '654321' })
     ok('Fortinet IPsec con IKEv1 y doble factor', /^connected/.test(v1) && /SSH-/.test(await banner(G)), v1)
+    // Telnet e historial de lo que se abre con programas del PC.
+    const tel = (name, port, x = {}) => ({ protocol: 'telnet', name, host: '192.168.1.10', port, ...x })
+    const kit = (await edit(G, c => { c.devices = [tel('Telnet', 23, { username: 'tecnico', password: 'lab-tecnico' }), tel('Switch', 2323, { username: 'admin', password: 'clave del switch' }), tel('Solo clave', 2324, { password: 'clave del switch' }), tel('Telnet apagado', 2399), { protocol: 'ssh', name: 'SSH apagado', host: '192.168.1.10', port: 2398, username: 'x', password: 'x' }, { protocol: 'web', name: 'Panel', host: '192.168.1.10', port: 80, https: false }] }, { master: PASSWORD })).json.devices
+    const named = n => kit.find(d => d.name === n), onD = cmd => docker('exec', `${P}-srv-d`, 'sh', '-c', cmd).catch(() => '')
+    const typing = async (s, text) => { for (const ch of text + '\r') { const k = String(ch === '\r' ? 0xff0d : ch.charCodeAt(0)); for (const p of [1, 0]) s.ws.send(`3.key,${k.length}.${k},1.${p};`); await sleep(20) } }
+    const seenBy = async (cmd, re) => { let t = ''; for (let i = 0; i < 40 && !re.test(t); i++) { await sleep(300); t = await onD(cmd) } return t }
+    const tty = async (d, lines) => { const box = await args((await native(G, d)).token); return new Promise(done => {
+      const p = spawn('docker', ['exec', '-i', '-e', 'TERM=xterm', box.contenedor, 'script', '-qc', '/x11/native.sh abrir', '/dev/null']); let out = ''
+      for (const s of [p.stdout, p.stderr]) s.on('data', b => { out += b; if (lines.length && lines[0][0].test(out)) { out += '|'; const [, send] = lines.shift(); setTimeout(() => p.stdin.write(send), 300) } })
+      p.on('close', () => done(out)); setTimeout(() => p.kill(), 25_000).unref()
+    }) }
+    const page = to => socks(Number(web.puerto), '192.168.1.10', to, 'GET / HTTP/1.0\r\n\r\n'), web = await browser(G)
+    await Promise.all([
+      (async () => {
+        const s = hang(G, named('Telnet')); await s.up
+        const inside = await seenBy('pgrep -u tecnico -fa "^-?bash|^-sh" || true', /sh/)
+        // Sin pasar por la línea de comandos: ese servidor no tiene idioma configurado y ahí descarta los acentos.
+        await typing(s, 'head -n1 > /tmp/telnet-web'); await sleep(500); await typing(s, 'ñandú'); const wrote = await seenBy('cat /tmp/telnet-web', /./)
+        await sleep(4000); await typing(s, 'exit'); s.ws.close()
+        ok('Telnet en la web entra solo y escribe bien', wrote === 'ñandú', JSON.stringify([inside, wrote, s.code]))
+      })(),
+      (async () => {
+        const all = [hang(G, named('Switch')), hang(G, named('Solo clave'))]; await Promise.all(all.map(s => s.up))
+        const log = await seenBy('cat /tmp/switch.log', /2323 entra[^]*2324 entra|2324 entra[^]*2323 entra/)
+        ok('Telnet entra solo en un switch, pida usuario o solo la clave', /2323 entra admin True/.test(log) && /2324 entra  True/.test(log), log)
+        await sleep(3000)   // el historial omite lo que dura menos de 5 segundos
+        await Promise.all(all.map(s => typing(s, 'enable')))
+        const asked = await seenBy('cat /tmp/switch.log', /2323 enable[^]*2324 enable|2324 enable[^]*2323 enable/)
+        ok('la clave guardada se envía solo al entrar', /2323 enable nada/.test(asked) && /2324 enable nada/.test(asked), asked)
+        for (const s of all) s.ws.close()
+      })(),
+      (async () => {
+        const out = await tty(named('Telnet'), [[/login: /, 'tecnico\n'], [/Password: /, 'lab-tecnico\n'], [/\$ /, 'sleep 6; echo hecho-$((40+2)); exit\n']])
+        ok('Telnet en la terminal del PC', /hecho-42/.test(out), out)
+      })(),
+      ...['Telnet apagado', 'SSH apagado'].map(async n => {
+        const out = await tty(named(n), [[/Enter para cerrar/, '']])   // nadie lo cierra: la terminal queda con el motivo a la vista
+        ok(`${n}: la terminal muestra que no pudo conectar`, /refused/.test(out) && /Enter para cerrar/.test(out), out)
+      }),
+      (async () => {
+        const s = hang(G, named('Telnet apagado')); let said = ''
+        s.ws.addEventListener('message', e => { said += e.data })
+        for (let i = 0; i < 28 && !s.code; i++) { await sleep(250); if (s.ws.readyState === 1) s.ws.send('5.mouse,1.5,1.5,1.0;') }
+        ok('Telnet en la web explica por qué no conecta', /puerto 2399 está cerrado/.test(said), said.slice(-300))
+        s.ws.close()
+      })(),
+      (async () => { for (let i = 0; i < 2; i++) { await Promise.all([page(80), page(22), page(2397)]); if (!i) await sleep(6500) } })(),
+    ])
+    await sleep(2500)
+    const trips = (await api('GET', `/clients/${G}/history`)).json.map(v => `${v.name}:${v.via}`).sort().join()
+    ok('el historial distingue web, terminal y navegador, y omite lo que no conectó', trips === 'Navegador:navegador,Panel:navegador,Solo clave:web,Switch:web,Telnet:pc,Telnet:web', trips)
     await docker('exec', `${P}-srv-d`, 'ipsec', 'down', 'v1')
     const code2 = await until(G, x => x.state === 'error')
     ok('una VPN con código avisa que hay que conectarla a mano', /pide un código/.test(code2.message ?? ''), JSON.stringify(code2))
@@ -659,7 +710,7 @@ ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).
 ok('el historial sobrevive al reinicio', !!visited && await visits() === visited, visited)
 for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
 ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
-const again = await open(B, b.json.devices[0])
-ok('se puede abrir RDP después del reinicio', again === 'ok', again)
+const again = await Promise.all([open(B, b.json.devices[0]), ...a.json.devices.map(d => open(A, d))])
+ok('se pueden abrir varias sesiones a la vez después del reinicio', again.length === 5 && again.every(r => r === 'ok'), again.join())
 console.log(bad ? `\n${bad} pruebas fallaron` : `\nTodo bien. Laboratorio abierto en ${URL_}  (contraseña maestra: ${PASSWORD})`)
 process.exit(bad ? 1 : 0)

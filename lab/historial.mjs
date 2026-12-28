@@ -43,6 +43,13 @@ await pass(900)
 assert.equal(mins(), 'navegador:12.7', 'las conexiones sueltas del navegador son una sola visita')
 await reset()
 
+for (const h of ['192.168.1.10', '10.0.0.1', '172.31.0.1', '100.64.0.1', 'intranet', 'srv.empresa.local', 'panel.lab']) assert.ok(history.internal(h), h)
+for (const h of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '192.169.1.1', 'edge.microsoft.com', 'local.com', '10.example.com', '3232235786']) assert.ok(!history.internal(h), h)
+assert.equal(history.browse('c', 'www.google.com'), null, 'lo que no es del cliente no se anota')
+u = history.browse('c', 'fw.empresa.com', { ...dev, protocol: 'web' }); u.touch(); u.leave(); await pass(900)
+assert.equal(mins(), 'navegador:0', 'una página cargada como equipo se anota, aunque abra en un instante')
+await reset()
+
 u = history.enter('c', dev, 'pc'); u.touch(); await pass(60); u.cancel(); await idle()
 assert.equal(mins() + saved(), '', 'una terminal que no llegó a abrir no queda')
 u = history.enter('c', dev, 'pc'); u.touch(); await pass(120); await history.remove('c')

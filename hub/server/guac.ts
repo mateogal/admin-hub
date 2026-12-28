@@ -54,7 +54,8 @@ function settings(d: Device, timezone: string): Record<string, string> {
     case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30',
       // guacd corta antes de enviar la contraseña si el servidor no se presenta con esta clave.
       'host-key': `${d.port === 22 ? d.host : `[${d.host}]:${d.port}`} ${d.webKey}` }
-    case 'telnet': return { ...common, 'font-size': '13', 'color-scheme': 'gray-black' }
+    // De fábrica solo reconoce “login:”. Al final de la línea, salvo códigos de la terminal: un “Last login: ayer” no es un pedido.
+    case 'telnet': return { ...common, 'username-regex': '(login|user ?name|user|usuario) ?: *(\x1b.*)?$', 'password-regex': '(password|contraseña|clave) ?: *(\x1b.*)?$', 'font-size': '13', 'color-scheme': 'gray-black' }
     default: return common
   }
 }
@@ -67,11 +68,14 @@ export function screenSize(q: URLSearchParams) {
 /** Lo que el navegador responde solo, sin que nadie toque nada. */
 const PASSIVE = /^(4\.sync,\d+\.\d+(,\d+\.\d+)?;|3\.nop;|3\.ack,\d+\.\d+,\d+\.[\w ]*,\d+\.\d+;)+$/
 
+/** Códigos de guacd para una sesión que terminó, no para una que no pudo abrir: la usan en otro lado, inactividad, cierre. */
+const ENDED = /^52[123]$/
+
 /** Código propio: la web espera a que vuelva la VPN y abre la sesión de nuevo. */
 export const CUT = '767'
 
-/** Mientras `allowed` da falso (Hub bloqueado), la sesión sigue viva pero no recibe teclado, mouse ni portapapeles. `why` explica un error de guacd, que no dice el motivo. */
-export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams, allowed: () => boolean, why?: () => Promise<string>) {
+/** Mientras `allowed` da falso (Hub bloqueado), la sesión sigue viva pero no recibe teclado, mouse ni portapapeles. `why` explica un final de guacd que no dice el motivo. `failed`: terminó con un error. */
+export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearchParams, allowed: () => boolean, why?: () => Promise<string>, failed?: () => void) {
   const { w, h } = screenSize(q)
   const timezone = /^[\w/+-]{1,64}$/.test(q.get('tz') ?? '') ? q.get('tz')! : 'UTC'
   const sock = connect({ host, port: 4822 })
@@ -81,6 +85,7 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
 
   // Con 512, la web muestra el mensaje tal cual; los demás códigos los traduce ella.
   const fail = (msg: string, code = '512') => {
+    failed?.()
     if (ws.readyState === ws.OPEN) ws.send(encode('', 'x') + encode('error', msg, code))
     ws.close(); sock.destroy()
   }
@@ -97,6 +102,14 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
           void why().catch(() => '').then(m => fail(m || args[0]))
           return
         }
+        // En Telnet, guacd se despide igual si no pudo conectar que si terminó la sesión.
+        if (ready && op === 'disconnect' && device.protocol === 'telnet' && why) {
+          asking = true
+          const last = out + raw
+          void why().catch(() => '').then(m => { if (m) return fail(m); if (ws.readyState === ws.OPEN) ws.send(last); ws.close() })
+          return
+        }
+        if (ready && op === 'error' && !ENDED.test(args[1] ?? '')) failed?.()
         if (ready) { out += raw; continue }
         if (op === 'args') {
           const v = settings(device, timezone)

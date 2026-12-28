@@ -25,7 +25,8 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Identidad del servidor en la terminal SSH clásica: otro puerto, equipos ya conocidos, servidor reemplazado, otro tipo de clave y olvidarla.
 - Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
 - Comandos guardados: generales y por cliente, en la terminal SSH clásica y en la gráfica. 2.300 caracteres con tildes y símbolos llegan iguales.
-- Historial: sesiones web, puertos locales y terminal del PC reales; inactividad, suspensión, cortes y límites, con un reloj simulado.
+- Telnet: entrada automática en un Linux real y en un switch simulado que pide `Username:` o solo la clave; terminal del PC y comandos guardados.
+- Historial: sesiones web, puertos locales, terminal del PC y Edge reales; inactividad, suspensión, cortes y límites, con un reloj simulado.
 - Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.
 - Cambio de contraseña maestra: cierra los otros ingresos y las copias viejas siguen abriendo con la anterior.
 - Bloqueo por inactividad: tapa la web, corta el teclado en el servidor y al volver sigue la misma sesión SSH.
@@ -38,8 +39,8 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - RDP contra Windows (el laboratorio usa xrdp), incluida la unidad AdminHub.
 - Linux nativo y macOS.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
-- Historial con el navegador del PC, Escritorio remoto y una suspensión reales.
-- Telnet, incluidos los comandos guardados.
+- Historial con Escritorio remoto y una suspensión reales.
+- Telnet contra equipos de red reales.
 - Reconexión con cortes reales de internet y después de suspender el PC, y la de Fortinet SSL.
 - Terminal SSH clásica contra routers y switches antiguos.
 - Copias de seguridad en una carpeta de red real.

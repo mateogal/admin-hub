@@ -67,8 +67,14 @@ async function ensureNetwork(c: Client) {
   await attachHub(c)
 }
 
-/** Une el Hub a la red del cliente (hace falta de nuevo si el Hub se recreó). */
-export async function attachHub(c: Client) {
+const attaching = new Map<string, Promise<void>>()
+/** Une el Hub a la red del cliente (hace falta de nuevo si el Hub se recreó). Si se abren varias sesiones a la vez, lo hace una sola. */
+export function attachHub(c: Client) {
+  const run = attaching.get(c.id) ?? attach(c).finally(() => attaching.delete(c.id))
+  attaching.set(c.id, run)
+  return run
+}
+async function attach(c: Client) {
   const me = hostname()
   const info = await docker.getNetwork(netName(c.id)).inspect()
   const entries = Object.entries(info.Containers ?? {}) as [string, any][]
@@ -240,6 +246,20 @@ async function consoleBox(c: Client, d: Device, cmd: string, env: string[], extr
 const discard = (box: Docker.Container) => box.remove({ force: true }).catch(ignore(404, 409))
 const output = async (box: Docker.Container) => (await box.logs({ stdout: true, stderr: true })).toString()
 
+/** Avisa cuándo ssh.sh entró al equipo y cuándo terminó: la terminal puede seguir abierta sin estar conectada. */
+const watchConsole = (box: Docker.Container) => (entered: () => void, ended: () => void) => {
+  let text = ''
+  box.logs({ follow: true, stdout: true }).then(log => {
+    log.on('data', b => {
+      if (text.includes('FIN\n')) return
+      text += b
+      if (text.includes('ENTRO\n')) entered()
+      if (text.includes('FIN\n')) ended()
+    })
+    for (const e of ['end', 'close', 'error']) log.on(e, ended)
+  }).catch(e => { ended(); console.error('Historial:', e.message) })
+}
+
 async function ready(box: Docker.Container) {
   for (let i = 0; ; i++) {
     if ((await output(box)).includes('LISTO')) return
@@ -287,18 +307,16 @@ export async function openX11(c: Client, d: Device, size: string) {
     box = await consoleBox(c, d, '/x11/start.sh', [`DISPLAY_N=${n}`, `SIZE=${size}`])
     await ready(box)
     const screen: Device = { ...d, protocol: 'vnc', host: '127.0.0.1', port: 5900 + n, username: '', password: '', privateKey: '' }
-    return { screen, close, hostKey: () => hostKey(box!) }
+    return { screen, close, hostKey: () => hostKey(box!), watch: watchConsole(box) }
   } catch (e) { await close().catch(() => {}); throw e }
 }
 
-/** Sesión SSH o Telnet para una terminal del PC. Se entra una sola vez, con `docker exec`. `ended`: terminó, y si alguien la usó. */
+/** Sesión SSH o Telnet para una terminal del PC. Se entra una sola vez, con `docker exec`. */
 export async function openTerminal(c: Client, d: Device) {
   const box = await consoleBox(c, d, '/x11/native.sh', [])
   await ready(box).catch(async e => { await discard(box); throw e })
-  // Si nadie llegó a entrar, native.sh termina solo con 1.
-  const ended = box.wait().then(r => r.StatusCode !== 1, () => true)
-  void ended.then(() => discard(box)).catch(() => {})
-  return { container: box.id.slice(0, 12), hostKey: () => hostKey(box), ended }
+  void box.wait().then(() => discard(box)).catch(() => {})
+  return { container: box.id.slice(0, 12), hostKey: () => hostKey(box), watch: watchConsole(box) }
 }
 
 /** Canal SFTP con el equipo, dentro de la red del cliente. `done` da los mensajes de ssh cuando se corta. */
@@ -435,6 +453,12 @@ export async function reach(c: Client, force: boolean): Promise<Reach> {
   const run = (now ?? Promise.resolve()).catch(() => {}).then(() => probe(c, force)).finally(() => { if (probing.get(c.id) === run) probing.delete(c.id) })
   probing.set(c.id, run)
   return run
+}
+
+/** Por qué no se puede entrar a un equipo, probando su puerto. Vacío si responde. */
+export async function unreachable(c: Client, d: Device): Promise<string> {
+  seen.get(c.id)?.devices.delete(d.id)
+  return (await reach(c, false)).devices[d.id]?.message ?? ''
 }
 
 async function probe(c: Client, force: boolean): Promise<Reach> {

@@ -190,6 +190,7 @@ Con una sesión SSH o Telnet abierta, tocá **Comandos** y después **Nuevo coma
 
 - **En la web** cuenta mientras uses la sesión. Tras 15 minutos sin tocarla deja de contar, desde el último uso.
 - **Con un programa o el navegador del PC** cuenta mientras siga conectado, aunque no lo toques: el Hub no puede saber si lo estás usando.
+- **En el navegador del PC** se anotan las páginas cargadas como equipos, las direcciones IP privadas y los nombres internos (`intranet`, `servidor.local`). Lo demás no, porque el navegador también se conecta solo a sus propios servicios. Si una página del cliente no aparece, agregala como equipo.
 - Lo que usaste a la vez suma una sola vez en los totales. No se anotan los intentos fallidos ni lo que duró menos de 5 segundos.
 - Si se corta y volvés antes de 2 minutos, sigue la misma entrada. El tiempo con el PC suspendido no cuenta.
 - Queda en este PC, cifrado, y entra en las copias de seguridad. Guarda las últimas 10.000 entradas. Podés quitar una o borrar todo.

@@ -55,7 +55,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Comandos** (`commands.ts`): una sola lista en el archivo cifrado; `client` limita uno a su cliente y se borra con él. El servidor quita los caracteres de control. La web los escribe en la sesión tecla por tecla (`Session.tsx`), igual en la terminal clásica y en la gráfica.
 
-**Historial** (`history.ts`): cada conexión avisa con `enter`, `touch` y `leave`. En la web `touch` es una tecla o el mouse; en los puertos locales y el proxy, la primera respuesta del equipo, porque el relevo acepta la conexión aunque esté apagado; en la terminal del PC, que el asistente tomó el pase. Las visitas en curso viven en memoria y se guardan a los segundos de empezar, cada 10 minutos, al terminar y con `SIGTERM`. Los tiempos se prueban con un reloj simulado en `lab/historial.mjs`.
+**Historial** (`history.ts`): cada conexión avisa con `enter`, `touch` y `leave`. En la web `touch` es una tecla o el mouse; en los puertos locales y el proxy, la primera respuesta del equipo, porque el relevo acepta la conexión aunque esté apagado; en la terminal del PC, el aviso `ENTRO` que `ssh.sh` escribe en el registro del contenedor al conectar (`FIN` al terminar, aunque la ventana siga abierta). Por el proxy pasa además el tráfico propio del navegador, que nunca para: `browse` anota solo lo que es del cliente. Las visitas en curso viven en memoria y se guardan a los segundos de empezar, cada 10 minutos, al terminar y con `SIGTERM`. Los tiempos se prueban con un reloj simulado en `lab/historial.mjs`.
 
 **Notas** (`/notes`): bloc general, en el mismo archivo cifrado que los clientes. Cada guardado indica la versión de la que parte; si otra pestaña guardó antes, responde 409 y la web pregunta cuál queda.
 

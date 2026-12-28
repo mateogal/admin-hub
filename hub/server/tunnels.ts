@@ -162,16 +162,16 @@ export async function openProxy(client: string, relay: string, net: number, find
     const slow = setTimeout(() => local.destroy(), 15_000)
     socksTarget(local).then(({ host, port }) => {
       if (local.destroyed) return
-      const use = history.enter(client, find(host, port), 'navegador')
+      const use = history.browse(client, host, find(host, port))
       remote = connect({ host: relay, port: 4823 })
       track(remote)
       remote.once('connect', () => {
         remote!.write(`${host} ${port}\n`)
         local.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
         local.pipe(remote!); remote!.pipe(local)
-        remote!.once('data', use.touch)
+        if (use) remote!.once('data', use.touch)
       })
-      remote.on('close', use.leave)
+      if (use) remote.on('close', use.leave)
     }, () => { local.end() }).finally(() => clearTimeout(slow))
   })
   const close = () => {

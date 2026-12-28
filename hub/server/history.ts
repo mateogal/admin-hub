@@ -18,7 +18,8 @@ interface Live { visit: Visit; last: number; saved: number; holders: Set<object>
 const live = new Map<string, Live>()
 
 const limit = (l: Live) => (l.holders.size && l.visit.via === 'web' ? IDLE : GAP[l.visit.via])
-const counts = (l: Live) => l.last - l.visit.start >= SHORT
+// Abrir una página puede llevar un instante: con el navegador vale igual, porque el equipo ya respondió.
+const counts = (l: Live) => l.visit.via === 'navegador' || l.last - l.visit.start >= SHORT
 
 /** Otra visita al mismo equipo, desde ahora. */
 const fresh = (l: Live, now: number): Live => ({ visit: { ...l.visit, id: randomBytes(6).toString('hex'), start: now, end: now }, last: now, saved: 0, holders: l.holders })
@@ -77,6 +78,13 @@ export function enter(client: string, d: Device | undefined, via: Visit['via']):
     },
   }
 }
+
+/** IP privada o nombre que solo existe en una red interna. */
+export const internal = (host: string) => /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d+)+$/.test(host)
+  || /^(?!\d+$)[^.]+$|\.(local|lan|lab|corp|home|intra|intranet|internal|interno|localdomain|home\.arpa)$/i.test(host)
+
+/** Conexión del navegador del PC. Devuelve null si no es del cliente: por ese canal también salen las consultas propias del navegador, que nunca paran. */
+export const browse = (client: string, host: string, d?: Device) => (d || internal(host) ? enter(client, d, 'navegador') : null)
 
 let ticked = Date.now()
 async function tick() {
