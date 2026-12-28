@@ -1,0 +1,2 @@
+#!/bin/bash
+[ -e /run/hub/up ] && ip -4 addr show vpn0 2>/dev/null | grep -q "inet "

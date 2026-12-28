@@ -59,7 +59,7 @@ async function look() {
         gateway.hold(id, { state: 'error', message: `Se cortó la conexión y el servidor rechazó dos intentos de volver a entrar. No se insiste para no bloquear tu usuario. (${s.message})` })
         continue
       }
-      // Si el programa de la VPN sigue vivo (WireGuard), puede recuperarse solo y conservar las sesiones: se le da un minuto.
+      // Si el programa de la VPN sigue vivo (WireGuard, OpenVPN), puede recuperarse solo y conservar las sesiones: se le da un minuto.
       k.next = now + (refused ? 120_000 : fell && !s.stopped ? 60_000 : wait(k.tries))
       k.alive = fell && !s.stopped
       if (s.stopped) dropSessions(id)

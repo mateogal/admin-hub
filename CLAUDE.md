@@ -45,6 +45,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 ## Detalles que cuestan tiempo
 
 - PPP (Fortinet y L2TP) necesita `ppp_async`, que Linux no autocarga desde contenedores: va en `modules` de `driver.json`.
+- Un `.ovpn` puede pedir que se ejecuten comandos: `drivers/openvpn/connect` deja pasar solo las opciones de `OPCIONES`. OpenVPN corre con `persist-tun` y se recupera solo; `status` da error mientras tanto.
 - El kernel de Docker Desktop no tiene interfaces XFRM: para IPsec usá VTI. En IKEv1, strongSwan ofrece solo el primer algoritmo de cada tipo: listá cada combinación por separado.
 - El Hub se identifica por el nombre de host de su contenedor. No definas `hostname` ni `container_name` sin revisar `gateway.ts`.
 - `asistente/*.ps1` corre en PowerShell 5.1: guardalo en UTF-8 con BOM. Los cambios de protocolo van en los dos asistentes.

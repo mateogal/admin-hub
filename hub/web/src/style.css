@@ -98,6 +98,7 @@ legend { padding: 0 0 10px; font-size: 15px; font-weight: 700; }
 .choice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; gap: 1px; } .choice small { color: var(--muted); }
 .choice input { position: absolute; opacity: 0; } .choice.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .choice:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; } .grid:empty { display: none; } .grid .full { grid-column: 1 / -1; }
+.pasted { display: grid; gap: 6px; } .from { display: flex; align-items: center; gap: 10px; }
 details summary { cursor: pointer; color: var(--muted); } details[open] summary { margin-bottom: 10px; }
 .line { display: flex; flex-wrap: wrap; gap: 10px; } .line label { flex: 0 0 96px; } .line .wide { flex: 1 1 150px; } .line .port { flex-basis: 78px; }
 .toast { position: fixed; z-index: 20; bottom: 20px; left: 50%; translate: -50%; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: 90vw; }

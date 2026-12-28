@@ -24,7 +24,9 @@ export function parse(body: any, drivers: Driver[], all: Client[], old?: Client)
   let keptVpn = false
   for (const f of driver.fields) {
     if (f.ask) continue
-    let v = str(body.vpn.config?.[f.key], 20000)
+    // Un archivo cortado fallaría después, sin decir por qué.
+    if (String(body.vpn.config?.[f.key] ?? '').length > 100_000) throw new HttpError(400, `VPN: ${f.label} es demasiado grande`)
+    let v = str(body.vpn.config?.[f.key], 100_000)
     if (f.secret && !v && old?.vpn.driver === driver.id) { v = old.vpn.config[f.key] ?? ''; if (v) keptVpn = true }
     if (f.required && !v.trim()) throw new HttpError(400, `VPN: falta ${f.label.toLowerCase()}`)
     if (v) config[f.key] = v

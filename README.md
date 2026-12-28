@@ -2,7 +2,7 @@
 
 Una web local para trabajar con todos tus clientes desde un solo lugar: conecta sus VPN, abre sus equipos por RDP, VNC, SSH o Telnet dentro del navegador y reúne su documentación.
 
-- **Varias VPN a la vez**, incluso si dos clientes usan las mismas direcciones IP.
+- **Varias VPN a la vez**, incluso si dos clientes usan las mismas direcciones IP: Fortinet (IPsec y SSL), OpenVPN, WireGuard y L2TP/IPsec.
 - **Todo en el navegador**: no hace falta instalar clientes de VPN ni de escritorio remoto.
 - **O con tus programas**: Escritorio remoto, visor VNC y terminal, a través de la misma VPN.
 - **Documentos en su lugar**: se abre siempre el archivo original, sin descargar copias.
@@ -242,9 +242,21 @@ Fortinet retiró la VPN SSL de túnel en FortiOS 7.6.3. Si el cliente ya migró,
 
 El cifrado se negocia solo. No funciona si el FortiGate exige inicio de sesión por navegador (SAML), IPsec sobre TCP, *Network ID* o verificación del equipo.
 
+### OpenVPN
+
+Elegí el archivo `.ovpn` que te dio el cliente con **Elegir archivo…**, o pegá su contenido. Usuario y contraseña van aparte; si la VPN entra solo con el certificado, dejalos vacíos.
+
+| Si… | Hacé esto |
+|---|---|
+| Te dieron varios archivos (`ca.crt`, `cliente.crt`, `cliente.key`) | Pegá cada uno al final del `.ovpn`, entre `<ca>` y `</ca>`, `<cert>` y `</cert>`, `<key>` y `</key>`. El mensaje de error dice cuál falta |
+| El servidor tiene muchos años | *Más opciones* → **Servidor antiguo**. Acepta cifrados débiles: usalo solo si hace falta |
+| Todo el tráfico va por el cliente, o falta una red | *Más opciones* → **Redes del cliente**. Vacío usa las que indica el servidor |
+
+El Hub usa solo las opciones de conexión del archivo: los comandos que traiga no se ejecutan. No funciona con archivos `.p12` separados, a través de un proxy, ni si el servidor pide el código en un segundo paso, después de la contraseña.
+
 ### Doble factor
 
-En Fortinet SSL e IPsec, marcá **Pide código de doble factor**. El código se pide en cada conexión y no se guarda.
+En Fortinet SSL, Fortinet IPsec y OpenVPN, marcá **Pide código de doble factor**. El código se pide en cada conexión y no se guarda.
 
 ## Mantenimiento
 

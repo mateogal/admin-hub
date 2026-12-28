@@ -1,0 +1,22 @@
+{
+  "name": "OpenVPN",
+  "description": "Con el archivo .ovpn del cliente",
+  "order": 25,
+  "devices": ["/dev/net/tun"],
+  "fields": [
+    { "key": "config", "label": "Archivo .ovpn", "type": "textarea", "secret": true, "required": true,
+      "placeholder": "client\ndev tun\nremote vpn.cliente.com 1194\n…",
+      "help": "Elegí el archivo o pegá su contenido completo, con los certificados incluidos." },
+    { "key": "username", "label": "Usuario", "type": "text", "help": "Vacío si la VPN entra solo con el certificado." },
+    { "key": "password", "label": "Contraseña", "type": "password", "secret": true },
+    { "key": "use_otp", "label": "Pide código de doble factor", "type": "checkbox" },
+    { "key": "otp", "label": "Código de doble factor", "type": "text", "ask": true, "askIf": "use_otp" },
+    { "key": "routes", "label": "Redes del cliente", "type": "text", "advanced": true, "placeholder": "192.168.1.0/24, 10.0.0.0/16",
+      "help": "Vacío = las que indique el servidor." },
+    { "key": "dns", "label": "DNS del cliente", "type": "text", "advanced": true, "placeholder": "192.168.1.1 empresa.local",
+      "help": "Vacío = el que indique el servidor." },
+    { "key": "key_password", "label": "Contraseña de la clave privada", "type": "password", "secret": true, "advanced": true,
+      "help": "Solo si el archivo trae una clave protegida." },
+    { "key": "old", "label": "Servidor antiguo (acepta cifrados débiles)", "type": "checkbox", "advanced": true }
+  ]
+}

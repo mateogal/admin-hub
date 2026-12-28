@@ -6,6 +6,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 
 - Dos VPN simultáneas, WireGuard y L2TP/IPsec, con la misma IP remota.
 - Fortinet IPsec contra un FortiGate simulado con strongSwan: IKEv2 con EAP, IKEv1 Aggressive con XAuth y código, distintos grupos DH, renovación de claves, errores y tráfico detrás de un router con NAT (IPsec sobre UDP). Contra un FortiGate real, conecta y pasa tráfico en ambos sentidos.
+- OpenVPN contra dos servidores OpenVPN 2.6: uno actual (UDP, `tls-crypt`, usuario y contraseña, código aparte o pegado) y otro configurado como los antiguos (TCP, TLS 1.0, SHA-1, Blowfish, compresión, clave protegida). También redes y DNS manuales, archivos con comandos, incompletos o con datos equivocados.
 - RDP, VNC, SSH clásico y SSH con aplicaciones gráficas.
 - Programas externos: TightVNC y SSH en Windows Terminal entran solos. Escritorio remoto llega al equipo; el inicio de sesión no se completó en la prueba.
 - Cerrar la ventana de la terminal termina la sesión SSH.
@@ -21,7 +22,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Instaladores con el archivo suelto: en Windows 11 con Git y Docker ya instalados, y en un Debian vacío dentro de un contenedor. Repetirlos conserva los datos. Falta probar en Windows la instalación de Git y Docker con winget, y en Linux un equipo con escritorio.
 - Si Docker Hub rechaza una consulta de actualizaciones, el Hub sigue en marcha y muestra el motivo.
 - Equipos editados aparte del cliente: agregar, editar, duplicar y eliminar, sin perder claves ni poder desviarlas.
-- Reconexión automática: L2TP, WireGuard y Fortinet IPsec cortados desde el servidor o desde adentro; clave rechazada, VPN con código, recuperación espontánea y cancelar.
+- Reconexión automática: L2TP, WireGuard, OpenVPN y Fortinet IPsec cortados desde el servidor o desde adentro; clave rechazada, VPN con código, recuperación espontánea y cancelar.
 - Identidad del servidor en la terminal SSH clásica: otro puerto, equipos ya conocidos, servidor reemplazado, otro tipo de clave y olvidarla.
 - Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
 - Comandos guardados: generales y por cliente, en la terminal SSH clásica y en la gráfica. 2.300 caracteres con tildes y símbolos llegan iguales.
@@ -35,7 +36,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 ## Sin probar
 
 - Fortinet SSL contra un FortiGate real (solo el aviso de servidor inexistente).
-- L2TP y WireGuard contra servidores reales de clientes.
+- L2TP, WireGuard y OpenVPN contra servidores reales de clientes. En OpenVPN, tampoco el modo puente (`dev tap`).
 - RDP contra Windows (el laboratorio usa xrdp), incluida la unidad AdminHub.
 - Linux nativo y macOS.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
@@ -50,7 +51,8 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 
 ## Pendiente
 
-- Plugins de OpenVPN, IPsec genérico y OpenConnect.
+- Plugins de IPsec genérico y OpenConnect.
+- OpenVPN: código en un segundo paso (`CRV1`), proxy HTTP y archivos `.p12` separados.
 - Fortinet IPsec: IPsec sobre TCP, `network-id`, EAP-TTLS y certificados de usuario.
 - Fortinet con inicio de sesión por navegador (SAML).
 - Pasar carpetas enteras por SSH y RDP.

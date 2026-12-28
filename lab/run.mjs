@@ -21,7 +21,7 @@ const compose = (...a) => execFileSync('docker', ['compose', '-p', P, '-f', path
 async function clean() {
   const ids = (await docker('ps', '-aq', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)
   if (ids.length) await docker('rm', '-f', ...ids)
-  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-c`, `${P}-srv-d`, `${P}-srv-e`, `${P}-srv-uso`, `${P}-hub-nuevo`).catch(() => {})
+  await docker('rm', '-f', `${P}-hub-1`, `${P}-srv-a`, `${P}-srv-b`, `${P}-srv-c`, `${P}-srv-d`, `${P}-srv-e`, `${P}-srv-h`, `${P}-srv-uso`, `${P}-hub-nuevo`).catch(() => {})
   for (const n of (await docker('network', 'ls', '-q', '--filter', `label=${P}.client`)).split('\n').filter(Boolean)) await docker('network', 'rm', n)
   await docker('network', 'rm', `${P}_default`).catch(() => {})
   if (existsSync(marker)) { const d = readFileSync(marker, 'utf8'); if (path.basename(d).startsWith('adminhub-lab-')) rmSync(d, { recursive: true, force: true }); rmSync(marker) }
@@ -48,8 +48,8 @@ await Promise.all([`${P}/driver-l2tp:000000000002`, `${P}-ajena/driver-l2tp:0000
 await docker('run', '-d', '--name', `${P}-srv-uso`, '--entrypoint', 'sleep', `${P}/driver-l2tp:000000000002`, '600')
 compose('up', '-d', '--no-build', '--wait')
 // FUSE: xrdp monta con eso la unidad que le comparte el Hub.
-const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', ...(n === 'a' ? ['--cap-add', 'SYS_ADMIN', '--device', '/dev/fuse', '--security-opt', 'apparmor=unconfined'] : []), '--device', '/dev/ppp', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
-await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12'), server('c', 'fortinet', 'EMPRESA F', '#1e3a8a'), server('d', 'fortinet', 'EMPRESA G', '#1e3a8a'), server('e', 'l2tp', 'EMPRESA E', '#7c2d12')])
+const server = (n, role, name, color) => docker('run', '-d', '--name', `${P}-srv-${n}`, '--cap-add', 'NET_ADMIN', ...(n === 'a' ? ['--cap-add', 'SYS_ADMIN', '--device', '/dev/fuse', '--security-opt', 'apparmor=unconfined'] : []), '--device', '/dev/ppp', '--device', '/dev/net/tun', '-e', `ROLE=${role}`, '-e', `NAME=${name}`, '-e', `COLOR=${color}`, 'adminhub/lab')
+await Promise.all([server('a', 'wireguard', 'EMPRESA A', '#14532d'), server('b', 'l2tp', 'EMPRESA B', '#7c2d12'), server('c', 'fortinet', 'EMPRESA F', '#1e3a8a'), server('d', 'fortinet', 'EMPRESA G', '#1e3a8a'), server('e', 'l2tp', 'EMPRESA E', '#7c2d12'), server('h', 'openvpn', 'EMPRESA H', '#581c87')])
 
 let cookie = '', bad = 0
 const ok = (name, pass, extra = '') => { console.log(`${pass ? 'OK   ' : 'FALLA'} ${name} ${pass ? '' : extra}`); if (!pass) bad++ }
@@ -371,10 +371,16 @@ const lostWireguard = async () => {
 const fort = { host: '198.19.0.20', psk: 'lab-psk', username: 'tecnico', password: 'lab ipsec 1', routes: '192.168.1.0/24' }
 const [f, e, g] = [await api('POST', '/clients', { name: 'Empresa F', devices: [dev[0], dev[2]], vpn: { driver: 'fortinet-ipsec', config: fort } }), await api('POST', '/clients', { name: 'Empresa E', devices: [], vpn: { driver: 'l2tp', config: { ...b.json.vpn.config, host: '198.19.0.28', psk: 'lab-psk', password: 'lab "vpn" 1' } } }),
   await api('POST', '/clients', { name: 'Empresa G', devices: [], vpn: { driver: 'fortinet-ipsec', config: { ...fort, host: '198.19.0.36', ikev1: 'true', use_otp: 'true', username: 'soporte1', password: 'lab-tecnico', local_id: 'soporte' } } })]
-const [F, E, G] = [f, e, g].map(x => x.json.id)
+// OpenVPN: el archivo trae comandos, fin de línea de Windows y un primer servidor que ya no existe.
+const [ovpn, ovpnOld] = await Promise.all(['client', 'viejo'].map(n => docker('exec', `${P}-srv-h`, 'cat', `/${n}.ovpn`))).then(t => t.map(x => x.replaceAll('ENDPOINT', '198.19.0.44')))
+const nasty = '\ufeff' + ['script-security 3', 'up "/bin/sh -c \'touch /tmp/hackeado\'"', 'route-up /tmp/x', 'plugin /tmp/x.so', 'remote no-existe.invalid 1194 udp', ovpn].join('\n').replaceAll('\n', '\r\n')
+const hUser = { username: 'tecnico', password: 'lab ovpn 1' }
+const h = await api('POST', '/clients', { name: 'Empresa H', devices: [dev[2], dev[0]], vpn: { driver: 'openvpn', config: { ...hUser, config: nasty } } })
+const j = await api('POST', '/clients', { name: 'Empresa J', devices: [], vpn: { driver: 'openvpn', config: { config: ovpn } } })
+const [F, E, G, H, J] = [f, e, g, h, j].map(x => x.json.id)
 const dial = async (id, srv, ip, answers) => {
   await api('POST', `/clients/${id}/connect`, { answers })
-  await plug(id, srv, ip)
+  if (srv) await plug(id, srv, ip)   // si no, el servidor ya está en la red del cliente
   const s = await until(id, x => x.state === 'connected' || x.state === 'error', 120_000)
   if (s.state === 'connected') await sleep(4000)   // el Hub mira cada 3 s: recién entonces la vigila y, si se cae, la reconecta
   return s.state + ' ' + (s.message ?? '')
@@ -386,6 +392,11 @@ const drop = async (id, srv) => {
   if (r.status !== 200) throw new Error(`No se pudo borrar el cliente ${id}: ${r.text}`)
 }
 const inA = await classic(A, 'a', classicOf(a))
+/** Cambia los datos de una VPN OpenVPN y la vuelve a conectar. */
+const again = async (id, config, answers) => {
+  const r = await edit(id, c => { c.vpn.config = config }, { master: PASSWORD })
+  return r.status === 200 ? dial(id, '', '', answers) : r.text
+}
 
 /** Grupos independientes: cada uno trabaja con su cliente y corren todos a la vez. Un error inesperado cuenta como falla y no frena al resto. */
 const group = (name, run) => run().catch(e => ok(`${name}: la prueba se interrumpió`, false, e.stack))
@@ -651,6 +662,46 @@ await Promise.all([
     ok('explica si el FortiGate rechaza la clave', /^error .*rechazó el acceso/.test(wrong), wrong)
     await drop(G, 'd')
   }),
+  group('OpenVPN', async () => {
+    const first = await dial(H, 'h', '198.19.0.44')
+    const [bh, rdpH] = [await banner(H), await open(H, h.json.devices[1])]
+    const inside = await from(H, 'cat /etc/resolv.conf; ls /tmp /run/hub; tr "\\0" " " < /proc/$(pgrep -x openvpn)/cmdline')
+    ok('OpenVPN conecta, usa las redes y el DNS del servidor y no deja credenciales', /^connected/.test(first) && /SSH-.*dev vpn0/s.test(bh) && rdpH === 'ok' && /10\.66\.0\.1\nsearch lab/.test(inside) && !/cfg|secret\n|lab ovpn/.test(inside) && !/PrivateKey|PRIVATE KEY/.test((await api('GET', '/clients')).text), [first, bh, rdpH, inside].join(' | '))
+    ok('no ejecuta comandos del archivo .ovpn', !/hackeado/.test(inside) && /no se usan: script-security up route-up plugin/.test((await api('GET', `/clients/${H}/logs`)).text), inside)
+    // El servidor se reinicia: se recupera sola, sin cortar la sesión.
+    const s = hang(H, h.json.devices[0]); await s.up
+    const was = await vpnInfo(H)
+    await docker('exec', `${P}-srv-h`, 'sh', '-c', 'touch /ovpn/pausa; pkill -9 -f "[n]uevo.conf"')
+    const lost = await until(H, x => x.retrying)
+    await docker('exec', `${P}-srv-h`, 'rm', '/ovpn/pausa')
+    const healed = await until(H, x => x.state === 'connected')
+    ok('si el servidor OpenVPN se reinicia, la VPN vuelve sin cortar las sesiones', lost.retrying && !healed.late && s.code === '' && s.ws.readyState === 1 && (await vpnInfo(H)).started === was.started && /SSH-/.test(await banner(H)), JSON.stringify([lost, healed, s.code]))
+    await docker('exec', `${P}-vpn-${H}`, 'pkill', '-9', '-x', 'openvpn')
+    const cut = await s.end, returned = await until(H, x => x.state === 'connected')
+    ok('una VPN OpenVPN cortada se reconecta sola', cut === '767' && !returned.late && /SSH-/.test(await banner(H)), JSON.stringify([cut, returned]))
+
+    const redial = (config, answers) => again(H, config, answers), otp = { otp: '654321' }
+    const asked = await redial({ ...hUser, config: ovpn + '\nstatic-challenge "Código" 1', use_otp: 'true' }, otp), glued = await redial({ ...hUser, config: ovpn, use_otp: 'true' }, otp)
+    const used = await docker('exec', `${P}-srv-h`, 'tail', '-n', '2', '/tmp/entradas')
+    ok('OpenVPN con doble factor, aparte o pegado a la contraseña', /^connected/.test(asked) && /^connected/.test(glued) && /^SCRV1:.*\nlab ovpn 1654321$/.test(used), [asked, glued, used].join(' | '))
+    const wrong = await redial({ ...hUser, password: 'otra', config: ovpn }), noUser = await redial({ config: ovpn })
+    ok('OpenVPN explica si falta el usuario o el servidor lo rechaza', /^error .*rechazó el usuario/.test(wrong) && /^error .*pide usuario y contraseña/.test(noUser), wrong + ' | ' + noUser)
+    await drop(H, 'h')
+  }),
+  group('OpenVPN antiguo', async () => {
+    const redial = ({ config, ...x }) => again(J, { ...x, config: config.replaceAll('198.19.0.44', '198.19.0.52') })
+    void plug(J, 'h', '198.19.0.52')
+    const apart = await redial({ ...hUser, config: ovpn.replace(/<ca>[^]*<\/ca>/, 'ca empresa-ca.crt') }), silent = await redial({ ...hUser, config: ovpn.replace(' 1194', ' 1999') }), half = await redial({ ...hUser, config: ovpn.slice(0, 2000) })
+    ok('OpenVPN explica un archivo incompleto o un servidor que no responde', /^error Falta 'empresa-ca.crt'.*<ca>/.test(apart) && /^error El servidor no respondió/.test(silent) && /^error El archivo está incompleto/.test(half), [apart, silent, half].join(' | '))
+    const key = { key_password: 'clave del archivo' }
+    const locked = await redial({ config: ovpnOld, old: 'true' }), strict = await redial({ ...key, config: ovpnOld })
+    const relic = await redial({ ...key, config: ovpnOld, old: 'true' }), all = await from(J, 'ip route get 8.8.8.8'), bo = await banner(J)
+    const some = await redial({ ...key, config: ovpnOld, old: 'true', routes: '192.168.1.77/24', dns: '10.1.1.1 empresa.local' }), few = await from(J, 'ip route get 8.8.8.8; ip route; cat /etc/resolv.conf')
+    ok('un servidor OpenVPN antiguo pide marcar la opción', /^error .*Servidor antiguo/.test(strict) && /^error La clave privada/.test(locked), strict + ' | ' + locked)
+    ok('OpenVPN con un servidor antiguo, solo certificado y clave protegida', /^connected/.test(relic) && /dev vpn0/.test(all) && /SSH-/.test(bo), [relic, all, bo].join(' | '))
+    ok('OpenVPN con redes y DNS elegidos a mano', /^connected/.test(some) && /8\.8\.8\.8 via .*dev eth0/.test(few) && /192\.168\.1\.0\/24 .*dev vpn0/.test(few) && !/0\.0\.0\.0\/1/.test(few) && /10\.1\.1\.1\nsearch empresa\.local/.test(few), some + ' | ' + few)
+    await drop(J, 'h')
+  }),
   group('Tiempos del historial', async () => {
     const out = await new Promise(done => {
       const p = spawn('docker', ['run', '--rm', '-i', '--tmpfs', '/data', `${P}/hub`, 'node', '--input-type=module', '-']); let text = ''
@@ -710,7 +761,7 @@ ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).
 ok('el historial sobrevive al reinicio', !!visited && await visits() === visited, visited)
 for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
 ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
-const again = await Promise.all([open(B, b.json.devices[0]), ...a.json.devices.map(d => open(A, d))])
-ok('se pueden abrir varias sesiones a la vez después del reinicio', again.length === 5 && again.every(r => r === 'ok'), again.join())
+const reopened = await Promise.all([open(B, b.json.devices[0]), ...a.json.devices.map(d => open(A, d))])
+ok('se pueden abrir varias sesiones a la vez después del reinicio', reopened.length === 5 && reopened.every(r => r === 'ok'), reopened.join())
 console.log(bad ? `\n${bad} pruebas fallaron` : `\nTodo bien. Laboratorio abierto en ${URL_}  (contraseña maestra: ${PASSWORD})`)
 process.exit(bad ? 1 : 0)

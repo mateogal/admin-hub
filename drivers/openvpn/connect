@@ -1,0 +1,183 @@
+#!/bin/bash
+set -euo pipefail
+. /hub/lib.sh
+umask 077
+conf=$SECRET/cliente.ovpn
+routes=$(cfg routes) old=$(cfg old) user=$(cfg username)
+
+# El archivo puede pedir que se ejecuten comandos o se carguen programas: pasa solo lo que está en estas listas.
+OPCIONES=" client pull tls-client remote-random float data-ciphers data-ciphers-fallback ncp-ciphers auth
+  comp-lzo compress remote-cert-tls remote-cert-ku remote-cert-eku verify-x509-name verify-hash tls-version-min tls-version-max
+  tls-cipher tls-ciphersuites tls-groups tls-cert-profile key-direction reneg-sec reneg-bytes reneg-pkts hand-window tran-window
+  tls-timeout mssfix fragment tun-mtu tun-mtu-extra link-mtu sndbuf rcvbuf ping ping-restart keepalive explicit-exit-notify
+  route-metric route-gateway route-delay route-nopull max-routes allow-pull-fqdn dhcp-option pull-filter push-peer-info topology ifconfig "
+BLOQUES=" ca cert key extra-certs pkcs12 tls-auth tls-crypt tls-crypt-v2 peer-fingerprint "
+esta() { [[ " ${1//[$'\n\t']/ } " == *" $2 "* ]]; }
+
+out= bloque= cuerpo= clave= tipo=tun login= desafio= cifrado= conexion= omitidas= direccion= vistos=" "
+remotos=() faltan=()
+while IFS= read -r l || [ -n "$l" ]; do
+  if [ -n "$bloque" ]; then
+    if [[ $l != "</$bloque>"* ]]; then cuerpo+=$l$'\n'; continue; fi
+    if esta "$BLOQUES" "$bloque"; then
+      out+="<$bloque>"$'\n'$cuerpo"</$bloque>"$'\n' vistos+="$bloque "
+      [ "$bloque" != key ] || clave=$cuerpo
+    fi
+    bloque=; continue
+  fi
+  case $l in ''|'#'*|';'*) continue ;; esac
+  read -r op a b c _ <<<"$l"
+  op=${op#--} a=${a//\"/} b=${b//\"/} c=${c//\"/}
+  case $op in
+    '<connection>') conexion=${#remotos[@]} cpuerto= cproto= ;;
+    '</connection>')
+      for ((i = ${conexion:-0}; i < ${#remotos[@]}; i++)); do
+        read -r h p t <<<"${remotos[i]}"; [ "$p" != - ] || p=${cpuerto:--}; [ "$t" != - ] || t=${cproto:--}; remotos[i]="$h $p $t"
+      done; conexion= ;;
+    '<'*'>') bloque=${op:1:-1} cuerpo= ;;
+    remote) remotos+=("$a ${b:--} ${c:--}") ;;
+    proto) if [ -n "$conexion" ]; then cproto=$a; else out+="proto ${a//6/}"$'\n'; fi ;;
+    port|rport) if [ -n "$conexion" ]; then cpuerto=$a; else out+="$op $a"$'\n'; fi ;;
+    cipher) cifrado=${a^^} out+=$l$'\n' ;;
+    dev|dev-type) [[ $a != tap* ]] || tipo=tap ;;
+    auth-user-pass) login=1 ;;
+    static-challenge) desafio=1 ;;
+    ca|cert|key|extra-certs|pkcs12|tls-auth|tls-crypt|tls-crypt-v2)
+      [[ $op != tls-auth || ! $b =~ ^[01]$ ]] || direccion=$b
+      [ "$a" = '[inline]' ] || faltan+=("$op $a") ;;
+    # Comprueban que el servidor sea el correcto, pero OpenVPN les cambió el nombre.
+    ns-cert-type) [ "$a" != server ] || out+='remote-cert-eku "TLS Web Server Authentication"'$'\n' ;;
+    tls-remote) out+="verify-x509-name \"$a\" name"$'\n' ;;
+    route|redirect-gateway|redirect-private) [ -n "$routes" ] || out+=$l$'\n' ;;
+    setenv) [[ ! $a =~ ^[UI]V_ ]] || out+=$l$'\n' ;;
+    *) if esta "$OPCIONES" "$op"; then out+=$l$'\n'; else omitidas+=" $op"; fi ;;
+  esac
+done < <(cfg config | sed -E $'1s/^\xef\xbb\xbf//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+[ -z "$omitidas" ] || echo "Opciones del archivo que acá no se usan:$omitidas"
+[ -z "$bloque" ] || die "El archivo está incompleto: falta </$bloque>"
+[ ${#remotos[@]} -gt 0 ] || die "El archivo no dice cuál es el servidor (remote). Cargalo completo"
+for f in "${faltan[@]}"; do
+  read -r op a <<<"$f"
+  esta "$vistos" "$op" || case $op in
+    pkcs12) die "El archivo usa '$a', que viene aparte. Pedile al cliente un .ovpn con los certificados incluidos" ;;
+    *) die "Falta '$a', que viene aparte. Abrilo con el Bloc de notas y agregá su contenido al final del .ovpn, entre <$op> y </$op>" ;;
+  esac
+done
+[[ $vistos != *" tls-auth "* || -z $direccion ]] || out+="key-direction $direccion"$'\n'
+
+# Los nombres se resuelven ahora: con la VPN activa, el DNS pasa a ser el del cliente.
+servidores=
+for r in "${remotos[@]}"; do
+  read -r h p t <<<"$r"
+  ips=$(getent ahostsv4 "$h" | awk '!v[$1]++ {print $1}') || true
+  [ -n "$ips" ] || { echo "No se pudo resolver el servidor '$h'"; continue; }
+  [ "$p" != - ] || p=
+  [ "$t" != - ] || t=
+  [ -z "$t" ] || p=${p:-1194}
+  for ip in $ips; do pin_server "$ip"; servidores+="remote $ip $p ${t//6/}"$'\n'; done
+done
+[ -n "$servidores" ] || die "No se pudo resolver el servidor '${remotos[0]%% *}'"
+cuantos=$(grep -c . <<<"$servidores")
+
+# ruta red/bits: OpenVPN pide la máscara, y que la dirección sea la de la red.
+ruta() {
+  local ip=${1%/*} bits=32 a b c d n m; [[ $1 != */* ]] || bits=${1#*/}
+  [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && $bits =~ ^[0-9]{1,2}$ && $bits -le 32 ]] || die "Red inválida: $1"
+  [ "$bits" -gt 0 ] || { echo "redirect-gateway def1"; return; }
+  IFS=. read -r a b c d <<<"$ip"
+  m=$((0xffffffff << (32 - bits) & 0xffffffff)) n=$(((10#$a << 24 | 10#$b << 16 | 10#$c << 8 | 10#$d) & m))
+  echo "route $((n >> 24)).$((n >> 16 & 255)).$((n >> 8 & 255)).$((n & 255)) $((m >> 24)).$((m >> 16 & 255)).$((m >> 8 & 255)).$((m & 255))"
+}
+
+if [ -n "$login$user" ]; then
+  [ -n "$user" ] && [ -n "$(cfg password)" ] || die "Esta VPN pide usuario y contraseña: cargalos en el cliente"
+  # Si el archivo anuncia la pregunta, el código va aparte; si no, pegado a la contraseña, que es lo habitual.
+  if [ -n "$desafio" ] && [ -n "$(cfg otp)" ]; then pass="SCRV1:$(cfg password | base64 -w0):$(cfg otp | base64 -w0)"
+  else pass=$(cfg password)$(cfg otp); fi
+  printf '%s\n%s\n' "$user" "$pass" > $SECRET/login
+fi
+if [[ $clave == *ENCRYPTED* ]]; then
+  [ -n "$(cfg key_password)" ] || die "La clave privada del archivo está protegida: cargá su contraseña en Más opciones de VPN"
+fi
+
+{
+  # Lo primero que coincide manda: estos filtros van antes que los del archivo. IPv6 no se usa.
+  echo 'pull-filter ignore "ifconfig-ipv6"'
+  echo 'pull-filter ignore "route-ipv6"'
+  if [ -n "$routes" ]; then
+    echo 'pull-filter ignore "route "'
+    echo 'pull-filter ignore "redirect-"'
+    for n in $(tr ',;\n' '   ' <<<"$routes"); do ruta "$n"; done
+  fi
+  printf '%s' "$servidores"
+  printf '%s' "$out"
+  cat <<C
+dev vpn0
+dev-type $tipo
+nobind
+persist-key
+persist-tun
+disable-dco
+connect-timeout 15
+connect-retry 2 10
+connect-retry-max $((cuantos > 2 ? 1 : 2))
+script-security 2
+up /driver/dns
+verb 3
+suppress-timestamps
+C
+  [ ! -e $SECRET/login ] || echo "auth-user-pass $SECRET/login"
+  if [ -n "$(cfg key_password)" ]; then
+    cfg key_password > $SECRET/clave
+    echo "askpass $SECRET/clave"
+  fi
+  if [ "$old" = true ]; then
+    printf '%s\n' "compat-mode 2.3.0" "providers legacy default" "tls-cert-profile insecure"
+    [[ $'\n'$out == *$'\ntls-cipher '* ]] || echo "tls-cipher DEFAULT:@SECLEVEL=0"
+  else
+    echo "allow-compression asym"
+    # Los servidores anteriores a 2.4 no negocian el cifrado: usan el que dice el archivo.
+    if [[ $cifrado =~ ^(AES|CAMELLIA|ARIA|CHACHA20) && $'\n'$out != *$'\ndata-ciphers'* && $'\n'$out != *$'\nncp-ciphers'* ]]; then
+      printf '%s\n' "data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:$cifrado" "data-ciphers-fallback $cifrado"
+    fi
+  fi
+} > "$conf"
+dns=$(cfg dns)
+
+mkfifo $RT/log
+openvpn --config "$conf" > $RT/log 2>&1 </dev/null &
+pid=$!
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; exit 0' TERM INT
+
+motivo= activa= hablo=
+while IFS= read -r l; do
+  echo "$l"
+  case $l in
+    *"Initialization Sequence Completed"*)
+      set_dns "${dns:-$(cat $RT/dns 2>/dev/null || true)}"
+      touch $RT/up; activa=1 motivo= ;;
+    # Se quedó sin respuesta: OpenVPN reintenta solo, sin cerrar el túnel ni las sesiones.
+    *SIGUSR1*) rm -f $RT/up ;;
+    *"TLS: Initial packet"*) hablo=1 ;;
+    *AUTH_FAILED,TEMP*) ;;
+    *AUTH_FAILED,CRV1*) motivo="El servidor pide el código en un segundo paso, después de la contraseña, y eso todavía no se puede hacer acá" ;;
+    *AUTH_FAILED*) motivo="El servidor rechazó el usuario, la contraseña o el código" ;;
+    *"certificate has expired"*"VERIFY"*|*"VERIFY ERROR"*"certificate has expired"*) motivo="El certificado del servidor está vencido: avisale al cliente" ;;
+    *"too weak"*|*"key too small"*|*"unsupported protocol"*|*"failed to negotiate cipher"*|*"alert protocol version"*|*"no shared cipher"*)
+      motivo="El servidor usa un cifrado viejo. Marcá Servidor antiguo en Más opciones de VPN" ;;
+    *"VERIFY"*ERROR*) motivo="El certificado del servidor no coincide con el del archivo: puede ser otro servidor o un archivo viejo" ;;
+    *"alert certificate expired"*|*"alert certificate revoked"*|*"alert bad certificate"*|*"alert unknown ca"*|*"alert certificate unknown"*)
+      motivo="El servidor rechazó tu certificado: pedile al cliente un archivo nuevo" ;;
+    *"unwrapping failed"*|*"HMAC authentication failed"*) motivo="La clave TLS del archivo (tls-auth o tls-crypt) no coincide con la del servidor" ;;
+    *"private key password verification failed"*|*"bad decrypt"*) motivo="La contraseña de la clave privada no es correcta" ;;
+    *"Options error:"*) [ -n "$motivo" ] || motivo="El archivo tiene una opción que no se pudo usar: ${l#*Options error: }" ;;
+    *"annot load"*) [ -n "$motivo" ] || motivo="Un certificado o clave del archivo está incompleto o dañado" ;;
+    *"key negotiation failed"*|*"poll timeout"*|*"onnection refused"*|*"onnection timed out"*|*"onnection reset"*|*"route to host"*|*"unreachable"*)
+      [ -n "$motivo" ] || if [ -n "$hablo" ]; then motivo="El servidor contestó, pero cortó la conexión: tu certificado puede estar vencido o ser un servidor viejo (probá con Servidor antiguo, en Más opciones de VPN)"
+      else motivo="El servidor no respondió: revisá que la dirección y el puerto del archivo sigan siendo esos"; fi ;;
+  esac
+done < $RT/log
+rm -f $RT/up
+wait $pid || true
+[ -n "$motivo" ] || [ -z "$activa" ] || motivo="Se cortó la conexión con el servidor OpenVPN"
+die "${motivo:-No se pudo conectar: mirá el registro}"

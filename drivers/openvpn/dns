@@ -1,0 +1,7 @@
+#!/bin/bash
+# Lo llama OpenVPN al abrir el túnel: anota los DNS y dominios que indicó el servidor.
+for v in ${!foreign_option_*}; do
+  read -r _ tipo valor _ <<<"${!v}"
+  case $tipo in DNS|DOMAIN|DOMAIN-SEARCH) printf '%s ' "$valor" ;; esac
+done > /run/hub/dns
+exit 0

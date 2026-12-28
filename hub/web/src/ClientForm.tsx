@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { FolderPicker, shown, startFolder } from './Folders.tsx'
 import { Action } from './ui.tsx'
 import { api, ApiError, type Drivers, type Field, type PublicClient } from './api.ts'
@@ -85,11 +85,36 @@ export function ClientForm({ client, folders, drivers, onClose, onSaved, onDelet
 function VpnField({ field: f, value, saved, onChange }: { field: Field; value: string; saved: boolean; onChange: (v: string) => void }) {
   if (f.type === 'checkbox') return <label className="check"><input type="checkbox" checked={value === 'true'} onChange={e => onChange(String(e.target.checked))} />{f.label}</label>
   const common = { value, required: f.required && !saved, placeholder: saved ? 'Guardada' : f.placeholder, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }
+  if (f.type === 'textarea') return (
+    <div className="full pasted">
+      <label>{f.label}<textarea rows={8} spellCheck={false} {...common} /></label>
+      <FromFile onText={onChange} />
+      {f.help && <small className="muted">{f.help}</small>}
+    </div>
+  )
   return (
-    <label className={f.type === 'textarea' ? 'full' : undefined}>{f.label}
-      {f.type === 'textarea' ? <textarea rows={8} spellCheck={false} {...common} />
-        : <input type={f.type === 'password' ? 'password' : 'text'} inputMode={f.type === 'number' ? 'numeric' : undefined} autoComplete={f.type === 'password' ? 'new-password' : 'off'} {...common} />}
+    <label>{f.label}
+      <input type={f.type === 'password' ? 'password' : 'text'} inputMode={f.type === 'number' ? 'numeric' : undefined} autoComplete={f.type === 'password' ? 'new-password' : 'off'} {...common} />
       {f.help && <small className="muted">{f.help}</small>}
     </label>
+  )
+}
+
+/** Llena el campo con un archivo de texto del PC, en vez de copiarlo y pegarlo. */
+function FromFile({ onText }: { onText: (text: string) => void }) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [note, setNote] = useState('')
+  async function read(file?: File) {
+    if (!file) return
+    const text = file.size > 100_000 ? '' : await file.text().catch(() => '')
+    if (!text || text.includes('\0')) { setNote(`${file.name} no es un archivo de configuración de texto`); return }
+    onText(text); setNote(`Cargado: ${file.name}`)
+  }
+  return (
+    <div className="from">
+      <button type="button" onClick={() => picker.current!.click()}>Elegir archivo…</button>
+      <small className="muted" role="status">{note}</small>
+      <input ref={picker} type="file" hidden onChange={e => { void read(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+    </div>
   )
 }

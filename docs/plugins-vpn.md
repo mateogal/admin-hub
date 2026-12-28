@@ -9,7 +9,7 @@ Creá una carpeta en `drivers/` (minúsculas, números y guiones). Aparece en el
 | `connect` | Conecta y queda en primer plano. Si termina, la VPN se considera caída y el Hub la reconecta |
 | `status` | Devuelve 0 cuando el túnel está activo; lo usa el `HEALTHCHECK` |
 
-El ejemplo más corto es [`drivers/fortinet`](../drivers/fortinet). Para algo basado en IPsec, partí de [`drivers/fortinet-ipsec`](../drivers/fortinet-ipsec): usa strongSwan con una interfaz VTI, así `add_routes` funciona igual que en los demás.
+El ejemplo más corto es [`drivers/fortinet`](../drivers/fortinet). Si la VPN usa un archivo de configuración del cliente, mirá [`drivers/openvpn`](../drivers/openvpn): deja pasar solo una lista de opciones, porque esos archivos pueden pedir que se ejecuten comandos. Para algo basado en IPsec, partí de [`drivers/fortinet-ipsec`](../drivers/fortinet-ipsec): usa strongSwan con una interfaz VTI, así `add_routes` funciona igual que en los demás.
 
 ## driver.json
 
@@ -26,7 +26,7 @@ Cada campo admite:
 | Opción | Significado |
 |---|---|
 | `key`, `label` | Identificador y texto |
-| `type` | `text`, `password`, `number`, `textarea` o `checkbox` |
+| `type` | `text`, `password`, `number`, `textarea` (también se puede llenar con un archivo) o `checkbox` |
 | `required`, `default`, `placeholder`, `help` | Comportamiento del formulario |
 | `secret` | Nunca vuelve al navegador |
 | `ask` | Se pide en cada conexión y no se guarda (códigos) |
@@ -60,4 +60,4 @@ set -euo pipefail
 
 Construí la imagen con `docker build drivers/mi-vpn`, creá un cliente y mirá **Ver registro**. Si podés simular el servidor, agregalo a `lab/`.
 
-OpenVPN, IPsec y OpenConnect (Cisco AnyConnect, GlobalProtect, Pulse) tienen cliente libre para Linux y encajan en este esquema.
+IPsec y OpenConnect (Cisco AnyConnect, GlobalProtect, Pulse) tienen cliente libre para Linux y encajan en este esquema.

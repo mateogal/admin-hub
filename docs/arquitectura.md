@@ -41,7 +41,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Conectar** (`gateway.connect`): construir la imagen si cambió → cargar módulos del kernel → borrar contenedores anteriores → asegurar la red → crear el contenedor VPN, copiar la configuración e iniciar → iniciar `guacd`. Es asíncrono: la web consulta `/api/status`.
 
-**Reconectar** (`reconnect.ts`): cada 3 segundos mira las VPN que estuvieron activas. Si el programa terminó, avisa a las sesiones web con el código 767 y reintenta: a los 3, 10, 20 y 30 segundos, cada minuto durante media hora y después cada 5. Si sigue vivo pero sin respuesta (WireGuard), espera un minuto sin cortar nada, porque puede recuperarse solo. Lo que se cortó o conectó a mano deja de vigilarse.
+**Reconectar** (`reconnect.ts`): cada 3 segundos mira las VPN que estuvieron activas. Si el programa terminó, avisa a las sesiones web con el código 767 y reintenta: a los 3, 10, 20 y 30 segundos, cada minuto durante media hora y después cada 5. Si sigue vivo pero sin respuesta (WireGuard, OpenVPN), espera un minuto sin cortar nada, porque puede recuperarse solo. Lo que se cortó o conectó a mano deja de vigilarse.
 
 **Abrir un equipo** (`/api/tunnel`): WebSocket con subprotocolo `guacamole` → `guac.ts` hace el saludo con `guacd` agregando las credenciales → reenvía instrucciones completas. Las credenciales nunca llegan al navegador.
 
