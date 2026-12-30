@@ -117,6 +117,12 @@ const helperKey = (req: Request) => (req.headers.origin ? '' : String(req.header
 app.post('/api/assistant/next', (req, res) => { assistant.poll(helperKey(req), res) })
 app.post('/api/assistant/result/:id', (req, res) => { assistant.answer(helperKey(req), req.params.id, req, res) })
 
+// Bloqueada por inactividad, la web solo puede saber si cada VPN sigue conectada, para avisar si se corta.
+app.get('/api/pulse', async (req, res) => {
+  if (!sessions.has(sid(req))) throw new HttpError(401, 'Iniciá sesión')
+  res.json(Object.fromEntries(Object.entries(await gateway.statuses()).map(([id, { state, retrying }]) => [id, { state, retrying }])))
+})
+
 app.use('/api', (req, _res, next) => { next(authed(req) ? undefined : new HttpError(401, 'Iniciá sesión')) })
 
 app.post('/api/lock', (req, res) => { sessions.get(sid(req))!.locked = true; res.json({ ok: true }) })

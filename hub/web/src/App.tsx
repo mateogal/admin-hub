@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { every, useAlerts } from './Alerts.tsx'
+import { allowed, every, useAlerts } from './Alerts.tsx'
 import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { ClientForm } from './ClientForm.tsx'
 import { DeviceForm } from './DeviceForm.tsx'
@@ -157,7 +157,10 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const searchRef = useRef<HTMLInputElement>(null)
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), [])
-  const refresh = useCallback(() => api<Statuses>('GET', '/status').then(s => { setStatuses(s); setLost(false) }, e => { if (e instanceof ApiError && e.status === 0) setLost(true) }), [])
+  const refresh = useCallback(() => api<Statuses>('GET', '/status')
+    // Bloqueado por inactividad: para los avisos alcanza con saber si cada VPN sigue conectada.
+    .catch(e => { if (e instanceof ApiError && e.status === 401 && allowed()) return api<Statuses>('GET', '/pulse'); throw e })
+    .then(s => { setStatuses(s); setLost(false) }, e => { if (e instanceof ApiError && e.status === 0) setLost(true) }), [])
   const load = useCallback(() => api<PublicClient[]>('GET', '/clients').then(setClients, fail), [fail])
 
   useEffect(() => { load(); api<Drivers>('GET', '/drivers').then(setDrivers, fail) }, [load, fail])

@@ -4,7 +4,8 @@ import type { PublicClient, Statuses } from './api.ts'
 const KEY = 'avisos'
 const can = typeof Notification !== 'undefined'
 const wanted = () => { try { return localStorage.getItem(KEY) === 'si' } catch { return false } }
-const allowed = () => can && Notification.permission === 'granted' && wanted()
+/** Los avisos están activados y el navegador los permite. */
+export const allowed = () => can && Notification.permission === 'granted' && wanted()
 
 /** Como `setInterval`, pero sigue a su ritmo con la ventana tapada. Devuelve cómo pararlo. */
 export function every(ms: number, run: () => void) {

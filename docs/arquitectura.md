@@ -108,6 +108,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 ## Modelo de seguridad
 
 - Solo se atiende a `localhost` y `127.0.0.1` (cabecera `Host`) y al mismo origen. Cookie `HttpOnly` y `SameSite=Strict`.
+- Una web bloqueada por inactividad solo puede leer `/api/pulse`: si cada VPN sigue conectada, sin nombres ni mensajes. La usan los avisos.
 - Clave derivada con scrypt; datos con AES-256-GCM. La clave vive en memoria: al reiniciar hay que volver a ingresar la contraseña.
 - Los secretos se copian al contenedor como archivos y pasan a `tmpfs` al arrancar; no van en variables de entorno.
 - El contenedor VPN borra sus credenciales cuando `status` confirma el túnel.

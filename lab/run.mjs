@@ -507,6 +507,8 @@ await Promise.all([
       const first = await has('antes')
       await own('POST', '/lock', {}, mine)
       const locked = [(await own('GET', '/clients', null, mine)).status, await (await own('GET', '/session', null, mine)).json()]
+      const pulse = await (await own('GET', '/pulse', null, mine)).json(), noPulse = (await own('GET', '/pulse')).status
+      ok('bloqueado, solo se puede saber si cada VPN sigue conectada', pulse[A]?.state === 'connected' && Object.values(pulse).every(v => Object.keys(v).every(k => k === 'state' || k === 'retrying')) && noPulse === 401, JSON.stringify([pulse, noPulse]))
       type('touch /tmp/bloqueado'); type('touch /tmp/bloqueado', '3.nop;')
       const during = await has('bloqueado')
       const again = await own('POST', '/login', { password: PASSWORD }, mine)

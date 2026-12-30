@@ -163,7 +163,7 @@ En una sesión, el teclado va al equipo remoto, incluido `Ctrl+K`. Algunas tecla
 
 El Hub la vuelve a conectar solo y después abre de nuevo las sesiones que tenías en pestañas. Escritorio remoto suele seguir donde estaba; en SSH empieza una terminal nueva. **Reintentar ahora** no espera al próximo intento y **Cancelar** los detiene.
 
-Para enterarte mientras usás otra ventana, activá **Ajustes** → **Avisos**: te llega un aviso del sistema cuando una VPN se corta y otro cuando vuelve. Clic en el aviso para ir a la ficha del cliente. El Hub tiene que estar abierto en el navegador y sin bloquear.
+Para enterarte mientras usás otra ventana, activá **Ajustes** → **Avisos**: te llega un aviso del sistema cuando una VPN se corta y otro cuando vuelve. Clic en el aviso para ir a la ficha del cliente. El Hub tiene que estar abierto en el navegador. Si se bloqueó por inactividad, avisa igual; si lo cerraste con **Bloquear**, no.
 
 No reconecta sola una VPN que pide un código, ni insiste si el servidor rechaza tu usuario dos veces, para no bloquearlo. Tampoco después de reiniciar la PC o Docker.
 
