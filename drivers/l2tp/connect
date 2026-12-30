@@ -50,7 +50,8 @@ redial = no
 C
 
 ipsec start --nofork &
-for _ in $(seq 20); do ipsec status >/dev/null 2>&1 && break; sleep 0.5; done
+# `ipsec status` contesta bien antes de tiempo: está listo recién cuando figura la conexión.
+for _ in $(seq 50); do [[ $(ipsec statusall 2>/dev/null) == *l2tp:* ]] && break; sleep 0.2; done
 ipsec up l2tp || die "Falló IPsec: revisá el servidor y la clave compartida"
 
 mkdir -p /var/run/xl2tpd
