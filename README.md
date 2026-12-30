@@ -130,6 +130,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Saber cuándo entraste y cuánto tiempo | **Historial**, en la ficha del cliente |
 | Guardar datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
 | Ver una sesión en pantalla completa | El último botón, arriba a la derecha de la sesión |
+| Ver dos sesiones a la par | El botón de las dos columnas, arriba a la derecha. También sirve con un documento. El teclado va a la que tiene la línea de color arriba |
 | Abrir otra consola del mismo equipo | **Otra sesión**, arriba a la derecha de la consola |
 | Cambiar la letra de la consola | **A−** y **A+**. Vale para todas las consolas y se recuerda |
 | Enviar `Ctrl+Alt+Supr` | El botón, arriba a la derecha en Escritorio remoto y VNC |
@@ -161,6 +162,8 @@ En una sesión, el teclado va al equipo remoto, incluido `Ctrl+K`. Algunas tecla
 ### Si se corta una VPN
 
 El Hub la vuelve a conectar solo y después abre de nuevo las sesiones que tenías en pestañas. Escritorio remoto suele seguir donde estaba; en SSH empieza una terminal nueva. **Reintentar ahora** no espera al próximo intento y **Cancelar** los detiene.
+
+Para enterarte mientras usás otra ventana, activá **Ajustes** → **Avisos**: te llega un aviso del sistema cuando una VPN se corta y otro cuando vuelve. Clic en el aviso para ir a la ficha del cliente. El Hub tiene que estar abierto en el navegador y sin bloquear.
 
 No reconecta sola una VPN que pide un código, ni insiste si el servidor rechaza tu usuario dos veces, para no bloquearlo. Tampoco después de reiniciar la PC o Docker.
 

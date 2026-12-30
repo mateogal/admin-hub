@@ -216,6 +216,11 @@ aside footer { flex-wrap: wrap; } .extras { flex: 1 0 100%; display: flex; flex-
 /* Archivos de una sesión */
 .panels { position: sticky; right: 0; display: flex; margin-left: auto; background: var(--raise); box-shadow: 8px 0 var(--raise); } .panels .tab { gap: 6px; color: var(--muted); } .panels .tab[aria-pressed=true] { background: var(--bg); color: var(--text); }
 .panels[hidden] { display: none; } .panels .tab { padding: 0 9px; } .panels .tab:disabled { opacity: .4; } @media (max-width: 1000px) { .panels .tab .icon + span { display: none; } }
+.panels > div:first-child { display: flex; } #al-lado { position: fixed; inset: 42px 8px auto auto; margin: 0; max-width: 360px; max-height: 70vh; overflow-y: auto; color: var(--text); } #al-lado:not(:popover-open) { display: none; } #al-lado button { border-left: 3px solid hsl(var(--h) 55% 50%); border-radius: 3px 7px 7px 3px; overflow-wrap: anywhere; }
+/* Dos a la par. Una línea marca la que se está usando. */
+.hub.split { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 4px; } .hub.split > .tabs { grid-column: 1 / -1; } .hub.split > .pane { grid-area: 2 / 1; } .hub.split > .pane.second { grid-area: 2 / 2; } .pane.now::after { content: ''; position: absolute; z-index: 5; inset: 0 0 auto; height: 2px; background: var(--accent); pointer-events: none; }
+.tab.client.twin { background: var(--bg); } .hub.split .xfer { width: min(370px, 23vw); }
+@media (max-width: 900px) { .hub.split { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40px repeat(2, minmax(0, 1fr)); row-gap: 4px; } .hub.split.full { grid-template-rows: 0 repeat(2, minmax(0, 1fr)); } .hub.split > .pane.second { grid-area: 3 / 1; } .hub.split .xfer { width: min(370px, 45vw); } }
 /* Pantalla completa: la barra baja al llevar el mouse a la marca de arriba. Ocupa poco, para no tapar los botones de una ventana maximizada. */
 .hub.full { grid-template-rows: 0 minmax(0, 1fr); } .hub.full > .tabs { position: fixed; z-index: 15; inset: 0 0 auto; height: 40px; translate: 0 -100%; transition: translate .15s .15s; }
 .edge { position: fixed; z-index: 14; top: 0; left: calc(50% - 80px); width: 160px; height: 7px; border-radius: 0 0 7px 7px; background: rgb(128 140 142 / .55); }

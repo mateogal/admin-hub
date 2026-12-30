@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BackupState } from '../../server/backup.ts'
+import { Alerts } from './Alerts.tsx'
 import { api } from './api.ts'
 import { FolderPicker, shown, withHelper } from './Folders.tsx'
 import { Action, leaveQuietly, savedTheme, setTheme, Spinner, type Theme } from './ui.tsx'
@@ -135,6 +136,10 @@ export function Settings({ onError, onLock }: { onError: (e: unknown) => void; /
               </select>
             </label>
             <p className="muted">Pide la contraseña maestra. Las VPN y las sesiones abiertas siguen funcionando.</p>
+          </section>
+          <section>
+            <h3>Avisos</h3>
+            <Alerts />
           </section>
           <section>
             <h3>Contraseña maestra</h3>

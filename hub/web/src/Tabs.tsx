@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { useState, type DragEvent, type MouseEvent } from 'react'
 import type { PublicClient } from './api.ts'
 import { tint } from './Start.tsx'
 import { DeviceIcon, Icon, Spinner } from './ui.tsx'
@@ -22,11 +22,11 @@ export function move(tabs: Tab[], key: string, to: string, after: boolean) {
 }
 
 interface Props {
-  tabs: Tab[]; active: string; clients: PublicClient[]; phases: Record<string, Phase>
+  tabs: Tab[]; active: string; /** La que se ve al lado de la activa. */ twin?: string; clients: PublicClient[]; phases: Record<string, Phase>
   onActive: (key: string) => void; onClose: (key: string) => void; onOrder: (tabs: Tab[]) => void; onClient: (id: string) => void
 }
 /** Pestañas abiertas, agrupadas por cliente. Se reordenan arrastrándolas. */
-export function Tabs({ tabs, active, clients, phases, onActive, onClose, onOrder, onClient }: Props) {
+export function Tabs({ tabs, active, twin, clients, phases, onActive, onClose, onOrder, onClient }: Props) {
   const [held, setHeld] = useState<Tab | null>(null)
   /** Dónde caería lo que se arrastra: una pestaña o, si es de otro cliente, todo su grupo. */
   const [spot, setSpot] = useState<{ on: string; after: boolean } | null>(null)
@@ -47,7 +47,7 @@ export function Tabs({ tabs, active, clients, phases, onActive, onClose, onOrder
       <button className="owner" title={`Ver ${c?.name}`} onClick={() => onClient(id)}>{c?.name}</button>
       {tabs.filter(t => t.client === id).map(t => {
         const d = t.kind === 'session' ? c?.devices.find(d => d.id === t.device) : undefined, phase = phases[t.key] ?? 'opening'
-        return <div key={t.key} data-on={t.key} className={`tab client${active === t.key ? ' on' : ''}${side(t.key)}`} draggable
+        return <div key={t.key} data-on={t.key} className={`tab client${active === t.key ? ' on' : twin === t.key ? ' twin' : ''}${side(t.key)}`} draggable
           onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title); setHeld(t) }} onDragEnd={drop}
           onAuxClick={e => { if (e.button === 1) onClose(t.key) }}>
           <button title={`${c?.name} · ${t.title}${d && phase === 'closed' ? ' (desconectado)' : ''}`} onClick={() => onActive(t.key)}>
@@ -57,4 +57,18 @@ export function Tabs({ tabs, active, clients, phases, onActive, onClose, onOrder
       })}
     </div>
   })
+}
+
+/** Botón para ver dos pestañas a la par. Con más de una para elegir, pregunta cuál. */
+export function Beside({ tabs, active, twin, clients, onTwin }: { tabs: Tab[]; active: string; twin?: string; clients: PublicClient[]; onTwin: (key?: string) => void }) {
+  const others = tabs.filter(t => t.key !== active), menu = !twin && others.length > 1
+  // Sin tomar el foco: después se sigue escribiendo en el equipo.
+  const keep = (e: MouseEvent) => e.preventDefault()
+  const label = twin ? 'Volver a ver una sola' : others.length ? 'Ver otra pestaña al lado' : 'Para ver dos a la par, abrí otra sesión o un documento'
+  // Con `key` es otro botón: si fuera el mismo, el clic que vuelve a una sola abriría también el menú.
+  return <>
+    <button key={String(menu)} className="tab" onMouseDown={keep} title={label} aria-label={label} aria-pressed={!!twin} disabled={!others.length} popoverTarget={menu ? 'al-lado' : undefined} onClick={menu ? undefined : () => onTwin(twin ? undefined : others[0].key)}><Icon name="split" /></button>
+    {menu && <div id="al-lado" className="pop" popover="auto" onMouseDown={keep}>{others.map(t => { const c = clients.find(c => c.id === t.client)
+      return <button key={t.key} style={tint(c?.hue)} onClick={() => onTwin(t.key)}><b>{c?.name}</b> {t.title}</button> })}</div>}
+  </>
 }

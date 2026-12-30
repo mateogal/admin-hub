@@ -13,17 +13,19 @@ const ERRORS: Record<number, string> = {
   0x0208: 'El equipo no está disponible.', 0x0202: 'El equipo no respondió a tiempo.', 0x0301: 'Usuario o contraseña incorrectos.',
   0x0303: 'El equipo rechazó el acceso.', 0x0205: 'Otra sesión tomó el control de este equipo.', 0x020a: 'La sesión se cerró por inactividad.', 0x020b: 'El equipo cerró la sesión.',
 }
-interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; visible: boolean; onRetryVpn: () => unknown
+interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; onRetryVpn: () => unknown
+  visible: boolean
+  /** Es la que se está usando. Puede haber otra a la vista, al lado. */
+  active: boolean; /** De qué lado va, si hay dos. */ side: string; onUse: () => void
   /** Se cortó la VPN: actualiza el estado que se muestra. */
   onCut: () => Promise<unknown>
   /** Panel a la vista, al costado de la sesión. */
   panel?: Panel; onPanel: (panel?: Panel) => void
-  /** Barra de pestañas: ahí van los botones de la sesión a la vista. */
+  /** Barra de pestañas: ahí van los botones de la sesión que se está usando. */
   bar: HTMLElement | null
   letter: number; onLetter: (n: number) => void
   /** Abre otra sesión del mismo equipo. */
   onAgain: () => void
-  full: boolean; onFull: () => unknown
   /** Avisa cómo está la sesión, para marcarlo en su pestaña. */
   onPhase: (p: Phase) => void }
 export type Panel = 'files' | 'commands'
@@ -33,7 +35,7 @@ const CUT = 767
 export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel, bar, letter, onLetter, onAgain, full, onFull, onPhase }: Props) {
+export function Session({ client, device, vpn, visible, active, side, onUse, onRetryVpn, onCut, panel, onPanel, bar, letter, onLetter, onAgain, onPhase }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
@@ -66,14 +68,13 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
       <button className="tab" aria-pressed={panel === 'commands'} title="Comandos guardados" onClick={() => toggle('commands')}><Icon name="terminal" /><span>Comandos</span></button></>}
     {(device.protocol === 'rdp' || device.protocol === 'vnc') && <button className="tab" {...keep} disabled={!remote} title="Enviar Ctrl+Alt+Supr al equipo" onClick={() => remote!.combo(0xffe3, 0xffe9, 0xffff)}>Ctrl+Alt+Supr</button>}
     {hasFiles(device) && <button className="tab" aria-pressed={panel === 'files'} title={`Pasar archivos entre este PC y ${device.name}`} onClick={() => toggle('files')}><Icon name="transfer" /><span>Archivos</span></button>}
-    <button className="tab" {...keep} title={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} aria-label={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} onClick={onFull}><Icon name={full ? 'shrink' : 'full'} /></button>
   </>
   return (
-    <div className="pane session" hidden={!visible} onDragEnter={drag} onDragOver={drag}
+    <div className={`pane session${side}`} hidden={!visible} onPointerDownCapture={onUse} onFocusCapture={onUse} onDragEnter={drag} onDragOver={drag}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
       onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onPanel('files') } }}>
       <div className="stage">
-      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} letter={letter} onReady={setRemote} onState={setScreen} />
+      {started && !cut ? <Screen key={attempt} client={client} device={device} active={active} onRetry={retry} onCut={lost} letter={letter} onReady={setRemote} onState={setScreen} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
               ? <><Spinner /><h2>{cut ? 'Reconectando' : 'Conectando'} la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre {cut ? 'de nuevo ' : ''}solo cuando esté lista.</p>
@@ -83,7 +84,7 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
       </div>
       {can && used.includes('files') && <Files client={client} device={device} hidden={panel !== 'files'} incoming={incoming} onTaken={taken} onClose={() => onPanel()} />}
       {shell && used.includes('commands') && <Commands client={client} type={type} hidden={panel !== 'commands' || !visible} onClose={() => onPanel()} />}
-      {visible && bar && createPortal(tools, bar)}
+      {active && bar && createPortal(tools, bar)}
       {over && <div className="drop"><b>Soltá para pasar a {device.name}</b></div>}
     </div>
   )
@@ -97,16 +98,18 @@ interface Remote { type: (text: string) => void; /** Teclas a la vez. */ combo: 
 /** Tamaños de letra que acepta guacd en vivo. Los de la consola gráfica están en `drivers/_x11/Xresources` y se eligen con F26 a F32. */
 const LETTERS = [9, 11, 13, 15, 18, 22, 26], F26 = 0xffd7
 
-interface ScreenProps { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void
+interface ScreenProps { client: PublicClient; device: PublicDevice; active: boolean; onRetry: () => void; onCut: () => void
   letter: number
   /** Entrega cómo escribir en la sesión mientras está abierta. */
   onReady: (remote: Remote | null) => void
   onState: (s: Phase) => void }
-function Screen({ client, device, visible, onRetry, onCut, letter, onReady, onState }: ScreenProps) {
+function Screen({ client, device, active, onRetry, onCut, letter, onReady, onState }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const guac = useRef<any>(null)
   /** Tamaño de letra que ya tiene la sesión. */
   const sized = useRef(letter)
+  const using = useRef(active)
+  useEffect(() => { using.current = active }, [active])
   const [state, setState] = useState<Phase>('opening')
   useEffect(() => onState(state), [state])
   const [error, setError] = useState('')
@@ -161,6 +164,8 @@ function Screen({ client, device, visible, onRetry, onCut, letter, onReady, onSt
     const input: HTMLTextAreaElement = sink.getElement()
     // Al recibir el foco, la librería llama a `select` un instante después, y eso lo toma de nuevo: lo escrito en otro campo iría al equipo.
     input.select = () => { if (document.activeElement === input) HTMLTextAreaElement.prototype.select.call(input) }
+    // En cada tecla, la librería vuelve a tomar el foco si no lo ve en pantalla. Con dos sesiones a la vista, una se lo sacaría a la otra.
+    sink.focus = () => { if (using.current && (document.activeElement ?? document.body) === document.body) focusInput() }
     el.appendChild(input)
     el.addEventListener('focus', focusInput)
     const keyboard = new Guacamole.Keyboard(input)
@@ -199,10 +204,11 @@ function Screen({ client, device, visible, onRetry, onCut, letter, onReady, onSt
     }
   }, [])
   useEffect(() => {
-    if (visible && state === 'open' && !required) box.current?.focus()
     const at = document.activeElement
+    // Si el clic que la eligió fue en su panel, el foco se queda ahí.
+    if (active && state === 'open' && !required && !at?.closest('.pane')?.contains(box.current)) box.current?.focus()
     if (state === 'closed' && box.current?.contains(at)) (at as HTMLElement).blur()
-  }, [visible, state, required])
+  }, [active, state, required])
 
   useEffect(() => {
     if (state !== 'open' || required) return
@@ -232,7 +238,7 @@ function Screen({ client, device, visible, onRetry, onCut, letter, onReady, onSt
     <>
       <div ref={box} className="screen" tabIndex={0} aria-label={`Pantalla de ${device.name}`} />
       {required && <form className="notice" onSubmit={answer}><h2>{device.name}</h2>
-        {required.map((n, i) => <label key={n}>{LABELS[n] ?? n}<input name={n} autoFocus={!i} type={n === 'password' ? 'password' : 'text'} autoComplete="off" /></label>)}
+        {required.map((n, i) => <label key={n}>{LABELS[n] ?? n}<input name={n} autoFocus={active && !i} type={n === 'password' ? 'password' : 'text'} autoComplete="off" /></label>)}
         <button className="primary">Continuar</button></form>}
       {!required && state !== 'open' && <div className="notice">
         {state === 'opening' ? <><Spinner /><h2>Abriendo {device.name}</h2><p className="muted">{device.host}:{device.port}</p></>

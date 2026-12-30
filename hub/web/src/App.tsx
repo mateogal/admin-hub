@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { every, useAlerts } from './Alerts.tsx'
 import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { ClientForm } from './ClientForm.tsx'
 import { DeviceForm } from './DeviceForm.tsx'
@@ -9,7 +10,7 @@ import { Notes } from './Notes.tsx'
 import { Session, type Panel } from './Session.tsx'
 import { Settings } from './Settings.tsx'
 import { isLive, Start } from './Start.tsx'
-import { join, Tabs, type Phase, type Tab } from './Tabs.tsx'
+import { Beside, join, Tabs, type Phase, type Tab } from './Tabs.tsx'
 import { Action, DeviceIcon, Icon, leaveQuietly, Loading, Spinner, useStay } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
@@ -128,21 +129,31 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const resize = useCallback((n: number) => { setLetter(n); try { localStorage.setItem(LETTER, String(n)) } catch { /* bloqueado: vale hasta recargar */ } }, [])
   /** Lugar de la barra donde la sesión a la vista pone sus botones. */
   const [bar, setBar] = useState<HTMLDivElement | null>(null)
-  const inSession = tabs.some(t => t.key === active && t.kind === 'session')
-  const full = useFull(inSession)
+  const now = tabs.find(t => t.key === active)
+  /** Dos pestañas para ver a la par: la izquierda y la derecha. */
+  const [pair, setPair] = useState<string[]>([])
+  const both = pair.includes(active) && pair.every(k => tabs.some(t => t.key === k)), twin = both ? pair.find(k => k !== active) : undefined
+  const full = useFull(!!now)
   useStay(tabs.some(t => t.kind === 'session'))
   // Con muchas pestañas la barra se corre: que la activa no quede debajo de los botones.
   useEffect(() => {
-    const nav = bar?.parentElement
-    if (!nav) return
+    if (!bar) return
+    const nav = bar.closest('nav')!
     const show = () => {
-      nav.style.scrollPaddingRight = `${bar.offsetWidth + 8}px`
+      nav.style.scrollPaddingRight = `${bar.parentElement!.offsetWidth + 8}px`
       nav.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     show()
     window.addEventListener('resize', show)
     return () => window.removeEventListener('resize', show)
   }, [active, bar])
+  // Un clic dentro de un documento no llega a la página: se nota porque el foco pasa a su marco.
+  useEffect(() => {
+    if (!both) return
+    const look = () => setTimeout(() => { const key = document.activeElement?.closest<HTMLElement>('.pane')?.dataset.key; if (key) setActive(key) })
+    window.addEventListener('blur', look)
+    return () => window.removeEventListener('blur', look)
+  }, [both])
   const searchRef = useRef<HTMLInputElement>(null)
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), [])
@@ -153,19 +164,18 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const moving = Object.values(statuses).some(s => s.state === 'connecting')
   useEffect(() => {
     refresh()
-    const t = setInterval(refresh, moving ? 1000 : 4000)
-    return () => clearInterval(t)
+    return every(moving ? 1000 : 4000, refresh)
   }, [refresh, moving])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Lo que ya fue al equipo es suyo: en una consola, Ctrl+K borra hasta el final de la línea.
-      if (e.defaultPrevented || (inSession && e.target === document.body)) return
+      if (e.defaultPrevented || (now?.kind === 'session' && e.target === document.body)) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setActive('home'); setTimeout(() => searchRef.current?.select()) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [inSession])
+  }, [now?.kind])
 
   // Un archivo soltado fuera de lugar haría que el navegador lo abra y se pierdan las sesiones.
   useEffect(() => {
@@ -174,6 +184,8 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop) }
   }, [])
 
+  const show = (id: string) => { setSelected(id); setActive('home') }
+  useAlerts(clients, statuses, setToast, show)
   const lively = (clients ?? []).filter(c => isLive(statuses[c.id])).map(c => c.id).join()
   const { hits, best } = useMemo(() => { const ids = lively.split(','); return find(clients ?? [], query, c => ids.includes(c.id)) }, [clients, query, lively])
   /** Renglón elegido con las flechas al buscar. Sin búsqueda, es el cliente a la vista. */
@@ -283,7 +295,8 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     const rest = tabs.filter(t => !keys.includes(t.key))
     setTabs(rest)
     for (const k of keys) showPanel(k)
-    if (keys.includes(active)) setActive(rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
+    // De dos a la par queda la otra.
+    if (keys.includes(active)) setActive(rest.find(t => t.key === twin)?.key ?? rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
   }
 
   async function onSaved(c: PublicClient) {
@@ -298,13 +311,17 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const keyClient = key && clients.find(c => c.id === key.client)
   const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
   return (
-    <div className={full && inSession ? 'hub full' : 'hub'}>
-      {full && inSession && <div className="edge" title="Pestañas y herramientas" />}
+    <div className={`hub${full && now ? ' full' : ''}${both ? ' split' : ''}`}>
+      {full && now && <div className="edge" title="Pestañas y herramientas" />}
       <nav className="tabs" aria-label="Pestañas">
         <button className={active === 'home' ? 'tab on' : 'tab'} onClick={() => setActive('home')}>Clientes</button>
         <button className={active === 'notes' ? 'tab on' : 'tab'} onClick={() => setActive('notes')}>Notas</button>
-        <Tabs tabs={tabs} active={active} clients={clients} phases={phases} onActive={setActive} onClose={close} onOrder={setTabs} onClient={id => { setSelected(id); setActive('home') }} />
-        <div className="panels" ref={setBar} hidden={!inSession} />
+        <Tabs tabs={tabs} active={active} twin={twin} clients={clients} phases={phases} onActive={setActive} onClose={close} onOrder={setTabs} onClient={show} />
+        <div className="panels" hidden={!now}>
+          <div ref={setBar} />
+          <Beside tabs={tabs} active={active} twin={twin} clients={clients} onTwin={key => setPair(key ? [active, key] : [])} />
+          <button className="tab" onMouseDown={e => e.preventDefault()} title={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} aria-label={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} onClick={toggleFull}><Icon name={full ? 'shrink' : 'full'} /></button>
+        </div>
       </nav>
 
       <div className="home" hidden={active !== 'home'}>
@@ -362,10 +379,11 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
       {[...tabs].sort((a, b) => (a.key < b.key ? -1 : 1)).map(t => {
         const c = clients.find(c => c.id === t.client)
         if (!c) return null
-        if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
+        const visible = both ? pair.includes(t.key) : active === t.key, side = both ? `${pair[1] === t.key ? ' second' : ''}${active === t.key ? ' now' : ''}` : '', onUse = () => { if (visible) setActive(t.key) }
+        if (t.kind === 'doc') return <div key={t.key} data-key={t.key} className={`pane${side}`} hidden={!visible}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
-        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)}
-          bar={bar} letter={letter} onLetter={resize} onAgain={() => openAgain(c, d)} full={full} onFull={toggleFull} onPhase={p => setPhases(all => ({ ...all, [t.key]: p }))} />
+        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={visible} active={active === t.key} side={side} onUse={onUse} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)}
+          bar={bar} letter={letter} onLetter={resize} onAgain={() => openAgain(c, d)} onPhase={p => setPhases(all => ({ ...all, [t.key]: p }))} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
