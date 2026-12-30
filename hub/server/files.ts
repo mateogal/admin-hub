@@ -11,7 +11,7 @@ export interface Item { name: string; dir: boolean; size: number; modified: numb
 export interface Listing { path: string; parent: string | null; items: Item[] }
 
 const IDLE = 10 * 60_000
-interface Link { match: string; sftp: Promise<Sftp>; used: number; busy: number; close: () => void }
+export interface Link { match: string; sftp: Promise<Sftp>; used: number; busy: number; close: () => void }
 const links = new Map<string, Link>()
 setInterval(() => { for (const l of links.values()) if (!l.busy && Date.now() - l.used > IDLE) l.close() }, 60_000).unref()
 
@@ -28,7 +28,7 @@ export function explain(text: string) {
 }
 
 /** Conexión SFTP del equipo. Se reutiliza hasta 10 minutos después del último uso. */
-function link(c: Client, d: Device, onOpen: (hostKey: () => Promise<string>) => void, given?: { username: string; password: string }) {
+export function link(c: Client, d: Device, onOpen: (hostKey: () => Promise<string>) => void, given?: { username: string; password: string }) {
   const match = fingerprint({ ...d, hostKey: '' }), old = links.get(d.id)
   if (old && old.match === match && !given) return old
   old?.close()
@@ -55,7 +55,7 @@ function link(c: Client, d: Device, onOpen: (hostKey: () => Promise<string>) => 
 }
 
 /** Rutas del equipo remoto: siempre con / y completas. */
-const clean = (p: string) => { const n = path.posix.normalize(p); return n.length > 1 ? n.replace(/\/$/, '') : n }
+export const clean = (p: string) => { const n = path.posix.normalize(p); return n.length > 1 ? n.replace(/\/$/, '') : n }
 /** Carpetas, archivos y al final lo oculto, que casi nunca es lo que se busca. */
 const rank = (i: Item) => (i.name.startsWith('.') ? 2 : 0) + (i.dir ? 0 : 1)
 const order = (items: Item[]) => items.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'es', { numeric: true }))
@@ -63,7 +63,7 @@ const order = (items: Item[]) => items.sort((a, b) => rank(a) - rank(b) || a.nam
 export type OnOpen = Parameters<typeof link>[2]
 
 /** Usa la conexión y anota que está ocupada, para que no se cierre en medio de un archivo largo. */
-async function using<T>(l: Link, fn: (s: Sftp) => Promise<T>): Promise<T> {
+export async function using<T>(l: Link, fn: (s: Sftp) => Promise<T>): Promise<T> {
   l.busy++
   try { return await fn(await l.sftp) } finally { l.busy--; l.used = Date.now() }
 }
@@ -90,7 +90,7 @@ export async function read(c: Client, d: Device, file: string, onOpen: OnOpen): 
   const l = link(c, d, onOpen), at = clean(file)
   const { size, first, rest } = await using(l, async s => {
     const info = await s.stat(at)
-    if (info.dir) throw new HttpError(400, 'Las carpetas no se pueden descargar. Comprimila en el equipo y descargá el archivo')
+    if (info.dir) throw new HttpError(400, 'Eso es una carpeta')
     // El primer bloque se pide antes de responder: así un error de permisos llega como mensaje y no como un archivo cortado.
     const rest = s.read(at)
     return { size: info.size, first: await rest.next(), rest }
@@ -107,21 +107,29 @@ export async function read(c: Client, d: Device, file: string, onOpen: OnOpen): 
   return { size, content }
 }
 
+export function checkName(name: string, windows: boolean) {
+  if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name) || Buffer.byteLength(name) > 255) throw new HttpError(400, `“${name}” no es un nombre válido`)
+  // Con estos caracteres, el archivo no se vería en el equipo.
+  if (windows && /[<>:"|?*\x00-\x1f]|[ .]$/.test(name)) throw new HttpError(400, `Windows no admite el nombre “${name}”`)
+}
+
 export async function write(c: Client, d: Device, dir: string, name: string, content: Readable, size: number, replace: boolean, onOpen: OnOpen) {
-  if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name) || Buffer.byteLength(name) > 255) throw new HttpError(400, 'Ese nombre de archivo no es válido')
-  const taken = () => { throw new HttpError(409, `Ya existe “${name}”`) }
+  checkName(name, d.protocol === 'rdp')
+  const check = (old?: { dir: boolean } | null) => {
+    if (old?.dir) throw new HttpError(400, `En el equipo ya hay una carpeta llamada “${name}”`)
+    if (old && !replace) throw new HttpError(409, `Ya existe “${name}”`)
+  }
   if (d.protocol === 'rdp') {
-    // Windows no admite estos caracteres: el archivo no se vería en el equipo.
-    if (/[<>:"|?*\x00-\x1f]|[ .]$/.test(name)) throw new HttpError(400, 'Windows no admite ese nombre de archivo')
     const at = docs.inside(dir), same = (await gateway.driveList(c, d, at)).find(i => i.name.toLowerCase() === name.toLowerCase())
-    if (same && (same.dir || !replace)) taken()
+    check(same)
     return gateway.driveWrite(c, d, at, same?.name ?? name, content, size)
   }
   await using(link(c, d, onOpen), async s => {
     const file = clean(`${dir}/${name}`)
     const old = await s.stat(file).catch(e => { if (e instanceof HttpError && e.status === 404) return null; throw e })
-    if (old && (old.dir || !replace)) taken()
-    await s.write(file, content, !!old)
+    check(old)
+    // Sin destruir el pedido: si falla por la mitad, todavía hay que responder el motivo.
+    await s.write(file, content.iterator({ destroyOnReturn: false }), !!old)
   })
 }
 

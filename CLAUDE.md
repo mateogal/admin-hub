@@ -47,6 +47,8 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 - PPP (Fortinet y L2TP) necesita `ppp_async`, que Linux no autocarga desde contenedores: va en `modules` de `driver.json`.
 - Un `.ovpn` puede pedir que se ejecuten comandos: `drivers/openvpn/connect` deja pasar solo las opciones de `OPCIONES`. OpenVPN corre con `persist-tun` y se recupera solo; `status` da error mientras tanto.
 - El kernel de Docker Desktop no tiene interfaces XFRM: para IPsec usá VTI. En IKEv1, strongSwan ofrece solo el primer algoritmo de cada tipo: listá cada combinación por separado.
+- `ipsec status` contesta bien unos 30 ms antes de que `charon` esté listo: esperá a que `ipsec statusall` muestre la conexión. Si no, a veces falla el primer intento.
+- Si se recorre un pedido con `for await` y algo falla, Node lo destruye y el navegador no recibe el motivo: usá `req.iterator({ destroyOnReturn: false })`.
 - El Hub se identifica por el nombre de host de su contenedor. No definas `hostname` ni `container_name` sin revisar `gateway.ts`.
 - `asistente/*.ps1` corre en PowerShell 5.1: guardalo en UTF-8 con BOM. Los cambios de protocolo van en los dos asistentes.
 - En Windows, el asistente arranca con `conhost.exe --headless`: `-WindowStyle Hidden` no oculta nada si la terminal predeterminada es Windows Terminal.

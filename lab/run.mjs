@@ -468,6 +468,53 @@ await Promise.all([
     const leaks = await Promise.all(box.map(async b => (await docker('inspect', b)).includes('lab-tecnico') || !!(await docker('exec', b, 'sh', '-c', 'ls -d /run/hub/cfg /home/hub/cfg 2>/dev/null; true'))))
     ok('la conexión de archivos no deja credenciales', box.length > 0 && !leaks.includes(true), JSON.stringify([box.length, leaks]))
 
+    // Carpetas enteras.
+    const pack = (files, dirs = []) => { const list = Buffer.from(JSON.stringify({ dirs, files: files.map(([p, b]) => [p, b.length]) })), n = Buffer.alloc(4); n.writeUInt32BE(list.length); return Buffer.concat([n, list, ...files.map(f => Buffer.from(f[1]))]) }
+    const send = async (d, dir, name, body, extra = {}) => { const r = await fetch(`${URL_}/api${at(d)}/folder?${q({ path: dir, name, ...extra })}`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream' }, body }); return [r.status, await r.text()] }
+    /** Lo que trae el .zip, revisado con otro programa: cada archivo con su suma, y las carpetas con null. */
+    const fetchZip = async (d, p, agent = 'prueba') => {
+      const r = await fetch(`${URL_}/api${at(d)}/folder?${q({ path: p, zone: 'America/Montevideo' })}`, { headers: { cookie, 'user-agent': agent } }), body = Buffer.from(await r.arrayBuffer())
+      if (r.status !== 200) return { status: r.status, text: body.toString() }
+      const look = run('docker', ['exec', '-i', `${P}-srv-a`, 'python3', '-c', `import zipfile,sys,io,json,hashlib
+z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None
+print(json.dumps({"files":{i.filename:None if i.is_dir() else hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()},"note":"".join(z.read(i).decode() for i in z.infolist() if "_Diferencias" in i.filename)}))`], { maxBuffer: 1 << 26 })
+      look.child.stdin.end(body)
+      return { status: 200, name: decodeURIComponent(r.headers.get('content-disposition') ?? ''), ...JSON.parse((await look).stdout) }
+    }
+    const sums = async dir => Object.fromEntries((await onA('sh', '-c', `cd "${dir}" && find . -type f -exec sha256sum {} +`)).split('\n').filter(Boolean).map(l => [l.replace(/^\\/, '').slice(68), l.replace(/^\\/, '').slice(0, 64)]))
+    const same = (x, y) => JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort())
+    const zipped = z => Object.fromEntries(Object.entries(z.files ?? {}).filter(([, s]) => s).map(([p, s]) => [p.slice(p.indexOf('/') + 1), s]))
+    {
+      const files = [['Plano año 2026 "final".pdf', big.subarray(0, 9 << 20)], ['vacío.txt', Buffer.alloc(0)], ...Array.from({ length: 120 }, (_, i) => [`Sector ${i % 7}/Nivel ${i % 3}/nota ${i}.txt`, Buffer.from(`nota ${i}\n`.repeat(i * 40))])]
+      const wanted = Object.fromEntries(files.map(([p, b]) => [p, sha(b)]))
+      const sent = await send(plain, '/home/tecnico', 'Obra norte', pack(files, ['Sin nada/Adentro'])), there = await sums('/home/tecnico/Obra norte'), empty = await onA('ls', '-d', '/home/tecnico/Obra norte/Sin nada/Adentro'), got = await fetchZip(keyed, '/home/tecnico/Obra norte')
+      ok('SSH: sube y descarga una carpeta entera, con sus subcarpetas y las vacías', sent[0] === 200 && same(there, wanted) && !empty.startsWith('ERR') && same(zipped(got), wanted) && got.files['Obra norte/Sin nada/Adentro/'] === null && !got.note && /Obra norte\.zip/.test(got.name), JSON.stringify([sent, Object.keys(there).length, empty, got.status, got.text, got.note, got.name, Object.keys(got.files ?? {}).length]))
+
+      await onA('su', 'tecnico', '-c', 'cd ~/"Obra norte" && echo propio > propio.txt && chmod 640 vacío.txt && mkdir choque && echo x > archivo')
+      const news = pack([['vacío.txt', 'ya no'], ['Sector 0/otra.txt', 'nueva']])
+      const merges = [await send(plain, '/home/tecnico', 'Obra norte', news), await send(plain, '/home/tecnico', 'Obra norte', pack([['nueva.txt', 'x'], ['choque', 'x']]), { replace: '1' }), await send(plain, '/home/tecnico', 'Obra norte', pack([['nueva/x.txt', 'x'], ['archivo/x.txt', 'x']]), { replace: '1' }), await send(plain, '/home/tecnico/Obra norte', 'archivo', news, { replace: '1' })]
+      const untouched = await sums('/home/tecnico/Obra norte'), merged = await send(plain, '/home/tecnico', 'Obra norte', news, { replace: '1' }), after = await sums('/home/tecnico/Obra norte'), leftover = await onA('sh', '-c', 'cd "/home/tecnico/Obra norte"; ls -d nueva* 2>/dev/null; stat -c %a vacío.txt')
+      ok('una carpeta que ya existe se completa solo si se confirma, y conserva lo demás', merges.map(m => m[0]).join() === '409,400,400,400' && same(untouched, { ...wanted, 'propio.txt': sha('propio\n'), archivo: sha('x\n') }) && merged[0] === 200 && same(after, { ...wanted, 'propio.txt': sha('propio\n'), archivo: sha('x\n'), 'vacío.txt': sha('ya no'), 'Sector 0/otra.txt': sha('nueva') }) && leftover === '640', JSON.stringify([merges, merged, leftover, Object.keys(untouched).length, Object.keys(after).length]))
+
+      // Se corta a la mitad: quita lo que agregó, y repetirla enseguida funciona.
+      const whole = pack(files), partial = await new Promise(done => {
+        const s = tcp(8421, '127.0.0.1', () => { s.write(`PUT /api${at(plain)}/folder?${q({ path: '/home/tecnico', name: 'Obra cortada' })} HTTP/1.1\r\nHost: localhost:8421\r\nCookie: ${cookie}\r\nContent-Type: application/octet-stream\r\nContent-Length: ${whole.length}\r\n\r\n`); s.write(whole.subarray(0, whole.length - 200_000)); setTimeout(async () => { const mid = Object.keys(await sums('/home/tecnico/Obra cortada')).length; s.destroy(); done(mid) }, 1500) })
+      })
+      const again = await send(plain, '/home/tecnico', 'Obra cortada', pack([['uno.txt', '1']])), rest = await sums('/home/tecnico/Obra cortada')
+      const full = await onA('sh', '-c', 'mkdir -p /mnt/lleno && mount -t tmpfs -o size=3m,mode=777 tmpfs /mnt/lleno'), noRoom = [await send(plain, '/mnt/lleno', 'Obra', pack(files)), await put(plain, '/mnt/lleno', 'grande.bin', big), await onA('ls', '/mnt/lleno')]
+      ok('si una carpeta se corta o no entra, no deja restos y explica el motivo', partial > 0 && partial < files.length && again[0] === 200 && same(rest, { 'uno.txt': sha('1') }) && noRoom[0][0] === 502 && noRoom[1][0] === 502 && /espacio/.test(noRoom[0][1]) && /espacio/.test(noRoom[1][1]) && noRoom[2] === '', JSON.stringify([partial, again, rest, full, noRoom]))
+
+      await onA('sh', '-c', `su tecnico -c 'cd && mkdir -p Raros/aux Raros/fotos && cd Raros && echo a > 10:30.txt && echo b > Nota.txt && echo c > nota.txt && echo d > aux/x && ln -s Nota.txt enlace.txt && ln -s .. arriba && ln -s /nada roto && mkfifo tubo && mkdir cerrada && chmod 0 cerrada'; echo secreto > /home/tecnico/Raros/ajeno.txt; chmod 600 /home/tecnico/Raros/ajeno.txt`)
+      const raw = await fetchZip(plain, '/home/tecnico/Raros'), win = await fetchZip(plain, '/home/tecnico/Raros', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+      const lines = z => (z.note ?? '').split('\r\n').slice(2).filter(Boolean).map(l => l.split(':')[0]).sort().join(), kept = (z, f = p => p) => Object.keys(z.files ?? {}).map(p => f(p.slice(6))).filter(p => p && !/^_dif/i.test(p)).sort().join()
+      ok('el .zip avisa lo que no se pudo incluir y usa nombres que Windows acepta', kept(raw) === '10:30.txt,Nota.txt,aux/,aux/x,enlace.txt,fotos/,nota.txt' && lines(raw) === 'ajeno.txt,arriba,cerrada,roto,tubo' && kept(win, p => p.toLowerCase()) === '10_30.txt,_aux/,_aux/x,enlace.txt,fotos/,nota (2).txt,nota.txt' && /10_30\.txt: en el equipo se llama “10:30\.txt”/.test(win.note) && !/secreto/.test(JSON.stringify(raw)), JSON.stringify([raw, win]))
+
+      const wrongs = [await send(plain, '/home/tecnico', 'Mala', pack([['../x', '1']])), await send(plain, '/home/tecnico', 'Mala', pack([['a//b', '1']])), await send(plain, '/home/tecnico', 'Mala', pack([['a', '1'], ['a/b', '1']])), await send(plain, '/home/tecnico', 'Mala', Buffer.concat([pack([['a', '1']]), Buffer.from('de más')])), await send(plain, '/home/tecnico', '..', pack([['a', '1']])), await send(plain, '/home/tecnico', 'Mala', Buffer.from('nada que ver')), await send(plain, '/etc', 'Mala', pack([['a', '1']])), await send(desk, '/', 'Mala', pack([['a', '1'], ['A', '2']])), await send(desk, '/', 'Mala', pack([['a:b', '1']]))]
+      const asks = [await fetchZip(plain, '/root'), await fetchZip(plain, '/no-existe'), await fetchZip(plain, '/etc/passwd'), await fetchZip(desk, '/../../etc'), await fetchZip(desk, '/no-existe')]
+      await onA('sh', '-c', 'umount /mnt/lleno; chmod -R u+rwx /home/tecnico/Raros; rm -rf /home/tecnico/Obra* /home/tecnico/Raros')
+      ok('rechaza carpetas mal armadas y explica los errores', wrongs.map(w => w[0]).join() === '400,400,400,400,400,413,403,400,400' && asks.map(r => r.status).join() === '403,404,404,404,404' && (await onA('ls', '-d', '/home/tecnico/Mala', '/etc/Mala')).startsWith('ERR'), JSON.stringify([wrongs, asks]))
+    }
+
     // En RDP, con una sesión abierta: lo que se sube aparece en la unidad, y al revés.
     const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${A}&device=${desk.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
     ws.onmessage = e => { for (const m of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) ws.send(`4.sync,${m[1]};`) }
@@ -486,6 +533,19 @@ await Promise.all([
     const quits = await Promise.all([1, 2, 3].flatMap(() => [quit(desk, '/Informe año.bin'), quit(plain, `/home/tecnico/${odd}`)]))
     await sleep(300)
     ok('cancelar descargas no afecta a las demás', quits.every(s => s === 200) && sha((await get(desk, '/Informe año.bin')).body) === sha(big) && sha((await get(plain, `/home/tecnico/${odd}`)).body) === sha(big), quits.join())
+    {
+      const files = [['LEEME.txt', Buffer.from('uno')], ['Fotos año/foto 1.jpg', big.subarray(0, 6 << 20)], ...Array.from({ length: 30 }, (_, i) => [`Fotos año/mini/${i}.txt`, Buffer.from(`m${i}`)])]
+      const wanted = Object.fromEntries(files.map(([p, b]) => [p, sha(b)]))
+      const first = await send(desk, '/', 'Entrega', pack(files, ['Vacía']))
+      // Se mira desde el escritorio remoto: tarda un momento en enterarse.
+      let seen = {}; for (let i = 0; i < 40 && !same(seen, wanted); i++) { await sleep(300); seen = Object.fromEntries((await asUser(`cd "${drive}/Entrega" && find . -type f -exec sha256sum {} +`)).split('\n').filter(l => /^\w{64}/.test(l)).map(l => [l.slice(68), l.slice(0, 64)])) }
+      const steps = [await send(desk, '/', 'entrega', pack([['x', 'x']])), await send(desk, '/', 'Entrega', pack([['leeme.txt/x', 'x']]), { replace: '1' }), await send(desk, '/', 'entrega', pack([['leeme.TXT', 'dos'], ['fotos AÑO/nueva.txt', 'n']]), { replace: '1' })]
+      const merged = await fetchZip(desk, '/Entrega'), after = { ...wanted, 'LEEME.txt': sha('dos'), 'Fotos año/nueva.txt': sha('n') }
+      await asUser(`mkdir -p "${drive}/Desde el equipo/Año/vacía" && echo hola > "${drive}/Desde el equipo/Año/nota.txt"`)
+      const made = await fetchZip(desk, '/Desde el equipo')
+      ok('RDP: sube, completa y descarga carpetas enteras por la unidad', first[0] === 200 && same(seen, wanted) && steps.map(s => s[0]).join() === '409,400,200' && same(zipped(merged), after) && merged.files['Entrega/Vacía/'] === null && !merged.note && made.files?.['Desde el equipo/Año/nota.txt'] === sha('hola\n') && made.files['Desde el equipo/Año/vacía/'] === null && names(await ls(desk)).filter(n => /ntrega|equipo|subiendo/i.test(n)).join() === 'Desde el equipo,Entrega', JSON.stringify([first, Object.keys(seen).length, steps, merged, made]))
+      for (const n of ['Entrega', 'Desde el equipo']) await api('DELETE', `${at(desk)}?${q({ path: `/${n}` })}`)
+    }
     const wiped = await api('DELETE', `${at(desk)}?${q({ path: '/Informe año.bin' })}`)
     ws.close()
     ok('RDP: la unidad compartida funciona en los dos sentidos', /GUACFS/.test(mounted) && toDesk[0] === 200 && inDesk.startsWith(sha(big)) && back.join('|') === 'Salida,Informe año.bin|nota.txt|desde el equipo\n', JSON.stringify([mounted, toDesk, inDesk, back]))

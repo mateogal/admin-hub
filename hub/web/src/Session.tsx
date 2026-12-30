@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { createPortal } from 'react-dom'
 import Guacamole from 'guacamole-common-js'
 import { Commands, hasConsole } from './Commands.tsx'
-import { dropped, Files } from './Files.tsx'
+import { dropped, Files, type Load } from './Files.tsx'
 import type { Phase } from './Tabs.tsx'
 import { Action, Icon, Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
@@ -53,7 +53,7 @@ export function Session({ client, device, vpn, visible, active, side, onUse, onR
   const [remote, setRemote] = useState<Remote | null>(null)
   const type = remote?.type ?? null
   const shell = hasConsole(device), toggle = (p: Panel) => onPanel(panel === p ? undefined : p)
-  const [incoming, setIncoming] = useState<{ files: File[]; dirs: number } | null>(null)
+  const [incoming, setIncoming] = useState<Promise<Load[]> | null>(null)
   const [over, setOver] = useState(false)
   const taken = useCallback(() => setIncoming(null), [])
   const can = hasFiles(device) && started

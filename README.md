@@ -180,7 +180,7 @@ Para otros programas que admitan proxy (PuTTY, WinSCP, Firefox), `⋯` → **Usa
 
 ### Pasar archivos
 
-Con una sesión SSH o RDP abierta, arrastrá los archivos sobre ella o tocá **Archivos**. Un clic en un archivo del equipo lo descarga a tu carpeta de descargas. Si ya existe uno con ese nombre, pregunta antes de reemplazarlo.
+Con una sesión SSH o RDP abierta, arrastrá archivos o carpetas enteras sobre ella, o tocá **Archivos**. Un clic en un archivo del equipo lo descarga a tu carpeta de descargas; para una carpeta, tocá la flecha de su derecha y baja en un `.zip`. Si ya existe algo con ese nombre, pregunta antes de reemplazarlo.
 
 | | SSH | RDP |
 |---|---|---|
@@ -190,7 +190,10 @@ Con una sesión SSH o RDP abierta, arrastrá los archivos sobre ella o tocá **A
 
 - Por SSH, los archivos usan su propia conexión. Si la contraseña no está guardada, la pide una vez.
 - La unidad de RDP es un lugar de paso: el equipo no ve los discos de tu PC, y se vacía al desconectar la VPN. En un Linux con xrdp aparece como `thinclient_drives/GUACFS`.
-- Las carpetas no se pueden pasar enteras: comprimilas antes.
+- Si subís una carpeta que ya existe, **Combinar** reemplaza los archivos que se llaman igual y conserva el resto. Si cancelás o algo falla, se quita lo que se había agregado; lo ya reemplazado queda reemplazado.
+- Si se corta la VPN a mitad de una carpeta, puede quedar una parte en el equipo. Cuando vuelva, tocá **Reintentar** y después **Combinar**.
+- Si algo de la carpeta no se pudo descargar (por permisos, por ejemplo), el `.zip` trae un archivo `_Diferencias con el equipo.txt` que lo detalla. Ahí también figuran los nombres que hubo que cambiar porque Windows no los admite.
+- **Subir una carpeta** no incluye las subcarpetas vacías, porque el navegador no las informa. Arrastrándola, sí. El máximo es de 50.000 archivos.
 - Cerrar el panel no corta una subida; cerrar la pestaña, sí.
 
 ### Comandos guardados

@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import { HttpError } from './types.ts'
 
 const BLOCK = 32 * 1024, WINDOW = 64
-const T = { INIT: 1, VERSION: 2, OPEN: 3, CLOSE: 4, READ: 5, WRITE: 6, OPENDIR: 11, READDIR: 12, REMOVE: 13, REALPATH: 16, STAT: 17, STATUS: 101, HANDLE: 102, DATA: 103, NAME: 104, ATTRS: 105 }
+const T = { INIT: 1, VERSION: 2, OPEN: 3, CLOSE: 4, READ: 5, WRITE: 6, OPENDIR: 11, READDIR: 12, REMOVE: 13, MKDIR: 14, RMDIR: 15, REALPATH: 16, STAT: 17, STATUS: 101, HANDLE: 102, DATA: 103, NAME: 104, ATTRS: 105 }
 const EOF = 1
 const ERRORS: Record<number, [number, string]> = {
   2: [404, 'No se encontró ese archivo o carpeta'], 3: [403, 'Tu usuario no tiene permiso en esa ubicación del equipo'],
@@ -33,6 +33,8 @@ class Reader {
 }
 
 const isDir = (mode: number) => (mode & 0o170000) === 0o040000
+/** Ni archivo ni carpeta: leer una tubería, por ejemplo, no termina nunca. */
+const isOdd = (mode: number) => (mode & 0o170000) !== 0 && !isDir(mode) && (mode & 0o170000) !== 0o100000
 const isLink = (mode: number) => (mode & 0o170000) === 0o120000
 
 export class Sftp {
@@ -52,6 +54,9 @@ export class Sftp {
     io.on('data', (d: Buffer) => { try { this.feed(d) } catch (e) { this.end(e as Error) } })
     this.send(T.INIT, u32(3))
   }
+
+  /** Se cortó: ya no sirve para nada más. */
+  get dead() { return !!this.closed }
 
   /** Termina todo lo pendiente con ese error. */
   end(e: Error) {
@@ -109,31 +114,38 @@ export class Sftp {
   async realpath(path: string) { const r = (await this.expect(T.NAME, this.ask(T.REALPATH, str(path))))!; r.u32(); return r.text() }
   async stat(path: string) { const a = (await this.expect(T.ATTRS, this.ask(T.STAT, str(path))))!.attrs(); return { ...a, dir: isDir(a.mode) } }
   async remove(path: string) { await this.expect(T.STATUS, this.ask(T.REMOVE, str(path))) }
+  async mkdir(path: string) { await this.expect(T.STATUS, this.ask(T.MKDIR, str(path), u32(0))) }
+  async rmdir(path: string) { await this.expect(T.STATUS, this.ask(T.RMDIR, str(path))) }
   private async handle(answer: Promise<{ type: number; r: Reader }>) { return Buffer.from((await this.expect(T.HANDLE, answer))!.bytes()) }
   private async close(h: Buffer) { await this.expect(T.STATUS, this.ask(T.CLOSE, str(h))) }
 
-  async list(path: string) {
+  async list(path: string) { return (await this.entries(path)).map(({ name, dir, size, modified }) => ({ name, dir, size, modified })) }
+
+  /** Con `all`, sin límites: para una carpeta entera. */
+  async entries(path: string, all = false) {
     const h = await this.handle(this.ask(T.OPENDIR, str(path)))
-    const items: { name: string; dir: boolean; size: number; modified: number; link: boolean }[] = []
+    const items: { name: string; dir: boolean; size: number; modified: number; link: boolean; odd: boolean }[] = []
     try {
       for (let r; (r = await this.expect(T.NAME, this.ask(T.READDIR, str(h))));) {
         for (let n = r.u32(); n > 0; n--) {
           const name = r.text(); r.bytes()
           const a = r.attrs()
-          if (name !== '.' && name !== '..') items.push({ name, dir: isDir(a.mode), size: a.size, modified: a.modified, link: isLink(a.mode) })
+          if (name !== '.' && name !== '..') items.push({ name, dir: isDir(a.mode), size: a.size, modified: a.modified, link: isLink(a.mode), odd: isOdd(a.mode) && !isLink(a.mode) })
         }
-        if (items.length > 20_000) break
+        if (!all && items.length > 20_000) break
       }
     } finally { await this.close(h).catch(() => {}) }
     // De un enlace interesa a qué apunta. Si está roto, queda como archivo.
-    await Promise.all(items.filter(i => i.link).slice(0, 500).map(async i => {
+    await Promise.all(items.filter(i => i.link).slice(0, all ? undefined : 500).map(async i => {
       const t = await this.stat(`${path.replace(/\/$/, '')}/${i.name}`).catch(() => null)
-      if (t) { i.dir = t.dir; i.size = t.size }
+      if (t) { i.dir = t.dir; i.size = t.size; i.odd = isOdd(t.mode) }
     }))
-    return items.map(({ link: _, ...i }) => i)
+    return items
   }
 
-  async *read(path: string): AsyncGenerator<Buffer> {
+  /** Con el tamaño que se espera, no pide de más. */
+  async *read(path: string, size = Infinity): AsyncGenerator<Buffer> {
+    const window = Math.min(WINDOW, Math.ceil(size / BLOCK) + 1)
     const h = await this.handle(this.ask(T.OPEN, str(path), u32(1), u32(0)))
     /** Un bloque completo, aunque el servidor lo entregue en partes. Más corto solo al final del archivo. */
     const block = async (at: number) => {
@@ -150,7 +162,7 @@ export class Sftp {
     const ahead: Promise<Buffer>[] = []
     try {
       for (let at = 0; ;) {
-        while (ahead.length < WINDOW) { const p = block(at); p.catch(() => {}); ahead.push(p); at += BLOCK }
+        while (ahead.length < window) { const p = block(at); p.catch(() => {}); ahead.push(p); at += BLOCK }
         const b = await ahead.shift()!
         if (b.length) yield b
         if (b.length < BLOCK) return
@@ -159,7 +171,7 @@ export class Sftp {
   }
 
   /** Escribe el archivo. Si era nuevo y algo falla, no deja una parte suelta. */
-  async write(path: string, content: AsyncIterable<Buffer>, exists: boolean) {
+  async write(path: string, content: AsyncIterable<Buffer> | Iterable<Buffer>, exists: boolean) {
     const h = await this.handle(this.ask(T.OPEN, str(path), u32(2 | 8 | (exists ? 16 : 32)), u32(0)))
     const going: Promise<unknown>[] = []
     let at = 0

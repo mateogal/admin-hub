@@ -49,6 +49,8 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Archivos** (`files.ts`): en SSH, un contenedor con `ssh -s sftp` dentro de la red del cliente y un cliente SFTP propio (`sftp.ts`) que pide 64 bloques a la vez. La conexión se reutiliza hasta 10 minutos después del último uso. El contenedor descarta lo que llegue antes de `ADMINHUB-INICIO`, porque Docker a veces le entrega como entrada el cuerpo del pedido que abre el canal. En RDP, `guacd` comparte `/tmp/adminhub-<equipo>` como unidad y el Hub escribe y lee ahí con la API de archivos de Docker; un archivo toma su nombre recién cuando llegó completo. Todo pasa directo, sin guardarse en el Hub.
 
+**Carpetas** (`trees.ts`, `zip.ts`): suben en un solo pedido, con la lista de lo que traen (4 bytes con su largo y un JSON) y después todos los contenidos seguidos. Así hay un solo avance y se revisa todo antes de escribir. Bajan como un `.zip` que se arma mientras se descarga. Por SFTP se leen o escriben hasta 32 archivos chicos a la vez: de a uno, con 50 ms de demora, mil archivos llevarían minutos. Los enlaces a otras carpetas no se siguen, porque pueden formar un círculo.
+
 **Copias** (`backup.ts`): cada minuto, si `vault.json` cambió, se guarda tal cual en `data/copias/<fecha>.json` y, con una carpeta elegida, el asistente la escribe ahí (`guardar`). El nombre lleva un identificador de la instalación. Restaurar guarda antes `antes-de-restaurar.json` y conserva los ajustes de este PC. `/api/restore` funciona sin sesión solo si todavía no hay datos.
 
 **Bloqueo** (`/lock`): la web avisa tras el tiempo sin actividad; el servidor también bloquea si la web deja de preguntar, por ejemplo con el PC suspendido. La sesión queda marcada y al ingresar la contraseña sigue la misma, por eso los WebSocket abiertos se reactivan.
@@ -94,6 +96,7 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 | `hub/server/commands.ts`, `hub/web/src/Commands.tsx` | Comandos guardados |
 | `hub/server/history.ts`, `hub/web/src/History.tsx` | Historial de cada cliente |
 | `hub/server/files.ts`, `hub/server/sftp.ts` | Archivos por SSH y RDP |
+| `hub/server/trees.ts`, `hub/server/zip.ts` | Carpetas enteras por SSH y RDP |
 | `hub/server/tunnels.ts` | Puertos locales e inicio de sesión VNC |
 | `hub/server/launch.ts` | Pases de un solo uso |
 | `hub/server/keys.ts` | Generación de claves SSH |

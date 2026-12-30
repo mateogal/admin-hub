@@ -368,7 +368,7 @@ export async function driveRead(c: Client, d: Device, file: string): Promise<{ s
     out.on('error', () => {})   // lo atiende quien descarga; sin esto, un error antes de empezar tiraría el Hub
     out.on('close', () => { stream.destroy(); ex.destroy() })
     ex.once('entry', (h, entry) => {
-      if (h.type !== 'file') { stop(new HttpError(400, 'Las carpetas no se pueden descargar. Comprimila en el equipo y descargá el archivo')); return }
+      if (h.type !== 'file') { stop(new HttpError(400, 'Eso es una carpeta')); return }
       ok({ size: h.size ?? 0, content: out })
       entry.on('error', stop)
       entry.pipe(out)
@@ -379,23 +379,57 @@ export async function driveRead(c: Client, d: Device, file: string): Promise<{ s
 }
 
 export async function driveWrite(c: Client, d: Device, dir: string, name: string, content: Readable, size: number) {
-  const at = `${drivePath(d)}/${dir}`, part = `.subiendo-${Math.random().toString(36).slice(2)}`
-  const pack = tar.pack()
+  await driveSend(c, `${drivePath(d)}/${dir}`, name, 'mv -f "$1/$2" "$1/$3"', (pack, part) => pipeline(content, pack.entry({ ...OWNER, name: part, size, mode: 0o600 })))
+}
+
+const PART = '.subiendo-', OWNER = { uid: 1000, gid: 1000 }
+/** Lo que llega queda con un nombre provisorio hasta que está completo. `finish` le pone el definitivo: $1 es la carpeta, $2 el provisorio y $3 el nombre. */
+async function driveSend(c: Client, at: string, name: string, finish: string, fill: (pack: tar.Pack, part: string) => Promise<void>) {
+  const part = PART + Math.random().toString(36).slice(2), pack = tar.pack()
   const sent = driveBox(c).putArchive(pack as any, { path: at })
   sent.catch(() => pack.destroy())
   try {
-    // El equipo recién lo ve completo.
-    const entry = pack.entry({ name: part, size, mode: 0o600, uid: 1000, gid: 1000 })
-    await pipeline(content, entry)
+    await fill(pack, part)
     pack.finalize()
     await sent
-    await driveRun(c, 'mv -f "$1/$2" "$1/$3"', at, part, name)
+    await driveRun(c, finish, at, part, name)
   } catch (e) {
     pack.destroy()
     await Promise.race([sent.catch(() => {}), new Promise(r => setTimeout(r, 3000))])
-    await driveRun(c, 'rm -f "$1/$2"', at, part).catch(() => {})
+    await driveRun(c, 'rm -rf "$1/$2"', at, part).catch(() => {})
     throw e
   }
+}
+
+/** Escribe una carpeta entera. Si ya existe, la completa: reemplaza lo que se llama igual y conserva el resto. */
+export async function driveWriteTree(c: Client, d: Device, dir: string, name: string, dirs: string[], files: { path: string; size: number; content: () => AsyncIterable<Buffer> }[]) {
+  await driveSend(c, `${drivePath(d)}/${dir}`, name, 'if [ -e "$1/$3" ]; then cp -a "$1/$2/." "$1/$3/" && rm -r "$1/$2"; else mv "$1/$2" "$1/$3"; fi', async (pack, part) => {
+    for (const p of ['', ...dirs]) pack.entry({ ...OWNER, name: p ? `${part}/${p}` : part, type: 'directory', mode: 0o700 })
+    for (const f of files) await pipeline(f.content(), pack.entry({ ...OWNER, name: `${part}/${f.path}`, size: f.size, mode: 0o600 }))
+  })
+}
+
+/** Todo lo que hay adentro de una carpeta, con rutas desde ella. */
+export async function driveTree(c: Client, d: Device, dir: string) {
+  const text = await driveRun(c, 'cd "$1/$2" && find . -mindepth 1 -type d | sed s/^/d/ && find . -mindepth 1 ! -type d | sed s/^/f/', drivePath(d), dir)
+  return text.split('\n').filter(Boolean).map(l => ({ dir: l[0] === 'd', path: l.slice(3) }))
+}
+
+/** La carpeta y todo su contenido. Cada archivo hay que leerlo antes de pedir el siguiente. */
+export async function* driveReadTree(c: Client, d: Device, dir: string) {
+  const stream = await driveBox(c).getArchive({ path: `${drivePath(d)}/${dir}` }).catch(ignore(404)) as unknown as Readable | undefined
+  if (!stream) throw new HttpError(404, 'No se encontró ese archivo o carpeta')
+  const ex = tar.extract()
+  pipeline(stream, ex).catch(() => {})   // el error también sale al recorrer `ex`
+  try {
+    for await (const entry of ex) {
+      const h = entry.header, path = h.name.replace(/\/$/, '').split('/').slice(1).join('/')
+      if (!path && h.type !== 'directory') throw new HttpError(400, 'Eso no es una carpeta')
+      if ((h.type === 'file' || h.type === 'directory') && !path.split('/').some(n => n.startsWith(PART)))
+        yield { path, dir: h.type === 'directory', size: h.size ?? 0, modified: h.mtime?.getTime() ?? 0, content: entry as AsyncIterable<Buffer> }
+      entry.resume()
+    }
+  } finally { stream.destroy() }
 }
 export const driveRemove = (c: Client, d: Device, file: string) => driveRun(c, 'rm -r "$1/$2"', drivePath(d), file)
 

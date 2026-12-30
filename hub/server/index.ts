@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import path from 'node:path'
+import type { Readable } from 'node:stream'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { WebSocketServer, type WebSocket } from 'ws'
 import * as assistant from './assistant.ts'
@@ -10,6 +11,7 @@ import * as commands from './commands.ts'
 import * as docs from './docs.ts'
 import * as drivers from './drivers.ts'
 import * as files from './files.ts'
+import * as trees from './trees.ts'
 import * as gateway from './gateway.ts'
 import * as history from './history.ts'
 import * as keys from './keys.ts'
@@ -345,27 +347,37 @@ app.post(FILES, async (req, res) => {
   await files.login(c, d, seen, { username: String(req.body?.username ?? ''), password: String(req.body?.password ?? '') })
   res.json({ ok: true })
 })
-app.put(FILES, async (req, res) => {
+const receive = (write: typeof files.write) => async (req: Request, res: Response) => {
   try {
     const size = Number(req.headers['content-length'])
     if (!Number.isSafeInteger(size) || !req.is('application/octet-stream')) throw new HttpError(411, 'Falta el contenido del archivo')
     const { c, d, seen } = await filesOf(req)
-    await files.write(c, d, String(req.query.path ?? ''), String(req.query.name ?? ''), req, size, req.query.replace === '1', seen)
+    await write(c, d, String(req.query.path ?? ''), String(req.query.name ?? ''), req, size, req.query.replace === '1', seen)
     res.json({ ok: true })
   } catch (e) { req.resume(); throw e }
-})
+}
+app.put(FILES, receive(files.write))
+app.put(`${FILES}/folder`, receive(trees.put))
 app.delete(FILES, async (req, res) => { const { c, d } = await filesOf(req); await files.remove(c, d, String(req.query.path ?? '')); res.json({ ok: true }) })
 app.get(`${FILES}/download`, async (req, res) => {
   const { c, d, seen } = await filesOf(req)
   const file = String(req.query.path ?? '')
   const { size, content } = await files.read(c, d, file, seen)
-  res.on('close', () => { content.destroy() })
-  content.on('error', e => { console.error('Archivos:', e.message); res.destroy() })
-  res.attachment(path.posix.basename(file)).type('application/octet-stream').setHeader('Cache-Control', 'no-store')
   // /proc y similares dicen tamaño 0 aunque tengan contenido.
   if (size) res.setHeader('Content-Length', size)
-  content.pipe(res)
+  deliver(res, path.posix.basename(file), content)
 })
+app.get(`${FILES}/folder`, async (req, res) => {
+  const { c, d, seen } = await filesOf(req)
+  const { name, content } = await trees.get(c, d, String(req.query.path ?? ''), /Windows/.test(req.headers['user-agent'] ?? ''), String(req.query.zone ?? ''), seen)
+  deliver(res, `${name}.zip`, content)
+})
+function deliver(res: Response, name: string, content: Readable) {
+  res.on('close', () => { content.destroy() })
+  content.on('error', e => { console.error('Archivos:', e.message); res.destroy() })
+  res.attachment(name).type('application/octet-stream').setHeader('Cache-Control', 'no-store')
+  content.pipe(res)
+}
 
 /** Abre el navegador del PC con salida por la VPN del cliente. */
 async function browserPass(c: Client, d?: Device) {

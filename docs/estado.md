@@ -25,6 +25,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Reconexión automática: L2TP, WireGuard, OpenVPN y Fortinet IPsec cortados desde el servidor o desde adentro; clave rechazada, VPN con código, recuperación espontánea y cancelar.
 - Identidad del servidor en la terminal SSH clásica: otro puerto, equipos ya conocidos, servidor reemplazado, otro tipo de clave y olvidarla.
 - Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
+- Carpetas enteras por SSH y por RDP contra xrdp, en los dos sentidos, en Edge y Chrome reales: subcarpetas vacías, combinar, cancelar y reintentar, un corte de la VPN a la mitad, 10.000 archivos, disco lleno, permisos, enlaces y nombres que Windows no admite. Con 50 ms de demora, mil archivos chicos suben en 5 segundos y bajan en 7. El `.zip` se extrae bien con el Explorador de Windows, también con archivos de más de 4 GB.
 - Comandos guardados: generales y por cliente, en la terminal SSH clásica y en la gráfica. 2.300 caracteres con tildes y símbolos llegan iguales.
 - Sesiones en Edge y Chrome reales, automatizados y sin ventana: `Ctrl+K` llega a la consola, aviso antes de cerrar, pantalla completa con su barra y el teclado del equipo, varias consolas del mismo equipo, tamaño de letra en vivo (en la clásica y en la gráfica) y `Ctrl+Alt+Supr` por RDP (xrdp) y VNC.
 - Terminal SSH clásica: 50 aperturas seguidas con 10 y 20 ms de demora, sin errores. Antes de corregir el aviso de tamaño fallaban 3 de cada 14.
@@ -62,7 +63,6 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - OpenVPN: código en un segundo paso (`CRV1`), proxy HTTP y archivos `.p12` separados.
 - Fortinet IPsec: IPsec sobre TCP, `network-id`, EAP-TTLS y certificados de usuario.
 - Fortinet con inicio de sesión por navegador (SAML).
-- Pasar carpetas enteras por SSH y RDP.
 - Inicio de sesión de Telnet en la terminal del PC.
 
 ## Descartado
