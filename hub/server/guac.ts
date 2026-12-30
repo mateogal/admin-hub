@@ -41,7 +41,11 @@ class Parser {
   }
 }
 
-function settings(d: Device, timezone: string): Record<string, string> {
+/** Tamaño de letra elegido en la web, de 0 a 6. Los mismos valores que `LETTERS` en Session.tsx. */
+const LETTERS = ['9', '11', '13', '15', '18', '22', '26']
+export const letterOf = (q: URLSearchParams) => (/^[0-6]$/.test(q.get('font') ?? '') ? Number(q.get('font')) : 2)
+
+function settings(d: Device, timezone: string, letter: number): Record<string, string> {
   const common = { hostname: d.host, port: String(d.port), username: d.username, password: d.password }
   switch (d.protocol) {
     case 'web': throw new Error('Las páginas web se abren en el navegador')
@@ -51,11 +55,11 @@ function settings(d: Device, timezone: string): Record<string, string> {
       // Los archivos los maneja el Hub en esa carpeta; el equipo la ve como una unidad.
       'enable-drive': 'true', 'drive-name': 'AdminHub', 'drive-path': drivePath(d), 'create-drive-path': 'true', 'disable-download': 'true', 'disable-upload': 'true',
     }
-    case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': '13', 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30',
+    case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': LETTERS[letter], 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30',
       // guacd corta antes de enviar la contraseña si el servidor no se presenta con esta clave.
       'host-key': `${d.port === 22 ? d.host : `[${d.host}]:${d.port}`} ${d.webKey}` }
     // De fábrica solo reconoce “login:”. Al final de la línea, salvo códigos de la terminal: un “Last login: ayer” no es un pedido.
-    case 'telnet': return { ...common, 'username-regex': '(login|user ?name|user|usuario) ?: *(\x1b.*)?$', 'password-regex': '(password|contraseña|clave) ?: *(\x1b.*)?$', 'font-size': '13', 'color-scheme': 'gray-black' }
+    case 'telnet': return { ...common, 'username-regex': '(login|user ?name|user|usuario) ?: *(\x1b.*)?$', 'password-regex': '(password|contraseña|clave) ?: *(\x1b.*)?$', 'font-size': LETTERS[letter], 'color-scheme': 'gray-black' }
     default: return common
   }
 }
@@ -112,7 +116,7 @@ export function bridge(ws: WebSocket, host: string, device: Device, q: URLSearch
         if (ready && op === 'error' && !ENDED.test(args[1] ?? '')) failed?.()
         if (ready) { out += raw; continue }
         if (op === 'args') {
-          const v = settings(device, timezone)
+          const v = settings(device, timezone, letterOf(q))
           sock.write(
             encode('size', String(w), String(h), '96') +
             encode('audio', 'audio/L16') + encode('video') + encode('image', 'image/png', 'image/jpeg', 'image/webp') +

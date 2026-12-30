@@ -116,7 +116,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 
 | Quiero… | Cómo |
 |---|---|
-| Buscar un cliente, equipo o IP | `Ctrl+K`, escribir y Enter |
+| Buscar un cliente, equipo o IP | `Ctrl+K` fuera de una sesión, escribir y Enter |
 | Conectar y abrir lo habitual | **Entrar**, o doble clic en el cliente |
 | Abrir un equipo en la web | Clic en el equipo; si hace falta, conecta la VPN |
 | Ver si un equipo está disponible | Luz verde que late: disponible. Roja: no, con el motivo debajo. Se actualiza cada 30 segundos |
@@ -128,6 +128,10 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Repetir un comando en SSH o Telnet | **Comandos**, arriba a la derecha de la sesión |
 | Saber cuándo entraste y cuánto tiempo | **Historial**, en la ficha del cliente |
 | Guardar datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
+| Ver una sesión en pantalla completa | El último botón, arriba a la derecha de la sesión |
+| Abrir otra consola del mismo equipo | **Otra sesión**, arriba a la derecha de la consola |
+| Cambiar la letra de la consola | **A−** y **A+**. Vale para todas las consolas y se recuerda |
+| Enviar `Ctrl+Alt+Supr` | El botón, arriba a la derecha en Escritorio remoto y VNC |
 | Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
 | Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
 | Cerrar una pestaña | La `×` o clic con el botón central |
@@ -141,6 +145,14 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 **Bloquear** cierra la sesión web, pero no desconecta las VPN.
 
 Tras 30 minutos sin uso, el Hub se bloquea solo. En ese caso las sesiones abiertas siguen detrás, sin aceptar teclado ni mouse, y al ingresar la contraseña seguís donde estabas. El tiempo se cambia en **Ajustes**. No cuenta lo que hagas en otros programas del PC.
+
+### Atajos de teclado y pantalla completa
+
+En una sesión, el teclado va al equipo remoto, incluido `Ctrl+K`. Algunas teclas se las quedan el navegador o Windows, como `Ctrl+W`, `Ctrl+T`, `Alt+Tab` y la tecla Windows. En **pantalla completa**, con Edge o Chrome, también van al equipo.
+
+- Para salir, mantené `Esc` un par de segundos. Si lo tocás una vez, va al equipo. En Firefox alcanza con tocarlo.
+- Para cambiar de pestaña sin salir, llevá el mouse a la marca de arriba, al centro.
+- Si cerrás la pestaña del navegador con sesiones abiertas, por ejemplo con `Ctrl+W`, primero te pregunta.
 
 ### Si se corta una VPN
 

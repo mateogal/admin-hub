@@ -1,5 +1,13 @@
 XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11
+! Tamaños que se eligen desde la web: el Hub envía F26 a F32, teclas que ningún teclado tiene.
+XTerm*faceSize1: 8
+XTerm*faceSize2: 9.5
+XTerm*faceSize3: 11
+XTerm*faceSize4: 13
+XTerm*faceSize5: 15.5
+XTerm*faceSize6: 19
+XTerm*faceSize7: 23
 XTerm*background: #0c1011
 XTerm*foreground: #d5e0e0
 XTerm*saveLines: 10000
@@ -11,4 +19,11 @@ XTerm*selectToClipboard: true
 XTerm*VT100.translations: #override \n\
   Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n\
   Ctrl Shift <Key>V: insert-selection(CLIPBOARD) \n\
-  Shift <Key>Insert: insert-selection(CLIPBOARD)
+  Shift <Key>Insert: insert-selection(CLIPBOARD) \n\
+  <Key>F26: set-vt-font(1) \n\
+  <Key>F27: set-vt-font(2) \n\
+  <Key>F28: set-vt-font(3) \n\
+  <Key>F29: set-vt-font(4) \n\
+  <Key>F30: set-vt-font(5) \n\
+  <Key>F31: set-vt-font(6) \n\
+  <Key>F32: set-vt-font(7)

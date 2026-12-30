@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BackupState } from '../../server/backup.ts'
 import { api } from './api.ts'
 import { FolderPicker, shown, withHelper } from './Folders.tsx'
-import { Action, Spinner } from './ui.tsx'
+import { Action, leaveQuietly, Spinner } from './ui.tsx'
 
 interface State { lockMinutes: number; backup: BackupState }
 const LOCK: [number, string][] = [[5, '5 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [120, '2 horas'], [0, 'Nunca']]
@@ -93,7 +93,7 @@ export function Settings({ onError, onLock }: { onError: (e: unknown) => void; /
     {open && <div className="veil"><div className="dialog small wide" role="dialog" aria-modal="true" aria-label="Ajustes" onKeyDown={e => { if (e.key === 'Escape') close() }}>
       <h2>{source ? 'Restaurar una copia' : view === 'password' ? 'Cambiar la contraseña maestra' : view === 'copies' ? 'Restaurar una copia' : 'Ajustes'}</h2>
       {!state || !b ? <p role="status"><Spinner /> Cargando…</p>
-        : source ? <Restore source={source} onCancel={() => setSource(null)} onDone={() => location.reload()} />
+        : source ? <Restore source={source} onCancel={() => setSource(null)} onDone={() => { leaveQuietly(); location.reload() }} />
         : view === 'password' ? <Password onCancel={() => setView('main')} onDone={() => { setView('main'); setNote('Contraseña cambiada. Usá la nueva la próxima vez.'); void load() }} />
         : view === 'copies' ? <>
           <p className="muted">Elegí de cuándo querés recuperar los datos.</p>

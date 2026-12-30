@@ -16,7 +16,7 @@ import * as keys from './keys.ts'
 import * as launch from './launch.ts'
 import * as reconnect from './reconnect.ts'
 import { openProxy, openTunnel, track } from './tunnels.ts'
-import { bridge, CUT, encode, screenSize } from './guac.ts'
+import { bridge, CUT, encode, letterOf, screenSize } from './guac.ts'
 import * as updates from './updates.ts'
 import * as vault from './vault.ts'
 import { HttpError, type Client, type Device, type Driver } from './types.ts'
@@ -480,7 +480,7 @@ async function openSsh(ws: WebSocket, client: Client, device: Device, q: URLSear
     }
     visit.inside = false   // la pantalla aparece antes de entrar al equipo
     const { w, h } = screenSize(q)
-    const x = await gateway.openX11(client, device, `${w}x${h}`)
+    const x = await gateway.openX11(client, device, `${w}x${h}`, letterOf(q))
     close = x.close
     if (closed) end()
     else { x.watch(() => { visit.inside = true }, () => { visit.inside = false }); watchHostKey(client, device, x.hostKey); bridge(ws, gateway.vpnHost(client), x.screen, q, allowed) }

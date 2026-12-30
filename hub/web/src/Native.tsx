@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Action, Icon } from './ui.tsx'
+import { Action, Icon, leaveQuietly } from './ui.tsx'
 import { api, type PublicClient, type PublicDevice } from './api.ts'
 
 const NATIVE: Record<string, string> = { rdp: 'Escritorio remoto', vnc: 'Visor VNC', ssh: 'Terminal', telnet: 'Terminal', web: 'el navegador' }
@@ -9,6 +9,7 @@ export const nativeName = (d: PublicDevice) => NATIVE[d.protocol]
 export async function callHelper(token: string): Promise<boolean> {
   const a = document.createElement('a')
   a.href = `adminhub://abrir/${token}`
+  leaveQuietly()
   a.click()
   // La primera vez el navegador pregunta si puede abrirlo: hay que dar tiempo a responder.
   for (let i = 0; i < 30; i++) {

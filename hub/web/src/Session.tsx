@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as Press } from 'react'
+import { createPortal } from 'react-dom'
 import Guacamole from 'guacamole-common-js'
 import { Commands, hasConsole } from './Commands.tsx'
 import { dropped, Files } from './Files.tsx'
-import { Action, Spinner } from './ui.tsx'
+import { Action, Icon, Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
 
 const LABELS: Record<string, string> = { username: 'Usuario', password: 'Contraseña', domain: 'Dominio' }
@@ -15,7 +16,13 @@ interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; vi
   /** Se cortó la VPN: actualiza el estado que se muestra. */
   onCut: () => Promise<unknown>
   /** Panel a la vista, al costado de la sesión. */
-  panel?: Panel; onPanel: (panel?: Panel) => void }
+  panel?: Panel; onPanel: (panel?: Panel) => void
+  /** Barra de pestañas: ahí van los botones de la sesión a la vista. */
+  bar: HTMLElement | null
+  letter: number; onLetter: (n: number) => void
+  /** Abre otra sesión del mismo equipo. */
+  onAgain: () => void
+  full: boolean; onFull: () => unknown }
 export type Panel = 'files' | 'commands'
 /** El Hub avisa con este código que se cortó la VPN (`CUT` en guac.ts). */
 const CUT = 767
@@ -23,7 +30,7 @@ const CUT = 767
 export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel }: Props) {
+export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel, bar, letter, onLetter, onAgain, full, onFull }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
@@ -35,19 +42,32 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
   // Una vez abierto queda montado, para no cortar lo que se está subiendo.
   const [used, setUsed] = useState<Panel[]>([])
   useEffect(() => { if (panel) setUsed(u => (u.includes(panel) ? u : [...u, panel])) }, [panel])
-  const [type, setType] = useState<((text: string) => void) | null>(null)
-  const ready = useCallback((f: ((text: string) => void) | null) => setType(() => f), [])
+  const [remote, setRemote] = useState<Remote | null>(null)
+  const type = remote?.type ?? null
+  const shell = hasConsole(device), toggle = (p: Panel) => onPanel(panel === p ? undefined : p)
   const [incoming, setIncoming] = useState<{ files: File[]; dirs: number } | null>(null)
   const [over, setOver] = useState(false)
   const taken = useCallback(() => setIncoming(null), [])
   const can = hasFiles(device) && started
   const drag = (e: DragEvent) => { if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }
+  // Sin tomar el foco: después de un clic se sigue escribiendo en el equipo.
+  const keep = { onMouseDown: (e: Press) => e.preventDefault() }
+  const tools = <>
+    {shell && <>
+      <button className="tab" {...keep} disabled={letter === 0} title="Letra más chica" aria-label="Letra más chica" onClick={() => onLetter(letter - 1)}>A−</button>
+      <button className="tab" {...keep} disabled={letter === 6} title="Letra más grande" aria-label="Letra más grande" onClick={() => onLetter(letter + 1)}>A+</button>
+      <button className="tab" title={`Abrir otra sesión de ${device.name}`} onClick={onAgain}><Icon name="plus" /><span>Otra sesión</span></button>
+      <button className="tab" aria-pressed={panel === 'commands'} title="Comandos guardados" onClick={() => toggle('commands')}><Icon name="terminal" /><span>Comandos</span></button></>}
+    {(device.protocol === 'rdp' || device.protocol === 'vnc') && <button className="tab" {...keep} disabled={!remote} title="Enviar Ctrl+Alt+Supr al equipo" onClick={() => remote!.combo(0xffe3, 0xffe9, 0xffff)}>Ctrl+Alt+Supr</button>}
+    {hasFiles(device) && <button className="tab" aria-pressed={panel === 'files'} title={`Pasar archivos entre este PC y ${device.name}`} onClick={() => toggle('files')}><Icon name="transfer" /><span>Archivos</span></button>}
+    <button className="tab" {...keep} title={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} aria-label={full ? 'Salir de la pantalla completa' : 'Pantalla completa'} onClick={onFull}><Icon name={full ? 'shrink' : 'full'} /></button>
+  </>
   return (
     <div className="pane session" hidden={!visible} onDragEnter={drag} onDragOver={drag}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
       onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onPanel('files') } }}>
       <div className="stage">
-      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} onReady={ready} />
+      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} letter={letter} onReady={setRemote} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
               ? <><Spinner /><h2>{cut ? 'Reconectando' : 'Conectando'} la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre {cut ? 'de nuevo ' : ''}solo cuando esté lista.</p>
@@ -56,7 +76,8 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
           </div>}
       </div>
       {can && used.includes('files') && <Files client={client} device={device} hidden={panel !== 'files'} incoming={incoming} onTaken={taken} onClose={() => onPanel()} />}
-      {hasConsole(device) && used.includes('commands') && <Commands client={client} type={type} hidden={panel !== 'commands' || !visible} onClose={() => onPanel()} />}
+      {shell && used.includes('commands') && <Commands client={client} type={type} hidden={panel !== 'commands' || !visible} onClose={() => onPanel()} />}
+      {visible && bar && createPortal(tools, bar)}
       {over && <div className="drop"><b>Soltá para pasar a {device.name}</b></div>}
     </div>
   )
@@ -65,12 +86,20 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
 /** Código de tecla de X11 de un carácter. */
 const keysym = (ch: string) => { const n = ch.codePointAt(0)!; return ch === '\n' ? 0xff0d : n < 0x100 ? n : 0x1000000 | n }
 
+/** Lo que se le puede enviar a una sesión abierta. */
+interface Remote { type: (text: string) => void; /** Teclas a la vez. */ combo: (...keys: number[]) => void }
+/** Tamaños de letra que acepta guacd en vivo. Los de la consola gráfica están en `drivers/_x11/Xresources` y se eligen con F26 a F32. */
+const LETTERS = [9, 11, 13, 15, 18, 22, 26], F26 = 0xffd7
+
 interface ScreenProps { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void
+  letter: number
   /** Entrega cómo escribir en la sesión mientras está abierta. */
-  onReady: (type: ((text: string) => void) | null) => void }
-function Screen({ client, device, visible, onRetry, onCut, onReady }: ScreenProps) {
+  onReady: (remote: Remote | null) => void }
+function Screen({ client, device, visible, onRetry, onCut, letter, onReady }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const guac = useRef<any>(null)
+  /** Tamaño de letra que ya tiene la sesión. */
+  const sized = useRef(letter)
   const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening')
   const [error, setError] = useState('')
   const [required, setRequired] = useState<string[] | null>(null)
@@ -143,7 +172,7 @@ function Screen({ client, device, visible, onRetry, onCut, onReady }: ScreenProp
 
     g.connect(new URLSearchParams({
       client: client.id, device: device.id, w: String(el.clientWidth || innerWidth), h: String(el.clientHeight || innerHeight - 40),
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      font: String(sized.current), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }).toString())
 
     return () => {
@@ -155,16 +184,26 @@ function Screen({ client, device, visible, onRetry, onCut, onReady }: ScreenProp
       g.disconnect(); el.replaceChildren()
     }
   }, [])
-  useEffect(() => { if (visible && state === 'open' && !required) box.current?.focus() }, [visible, state, required])
+  useEffect(() => {
+    if (visible && state === 'open' && !required) box.current?.focus()
+    const at = document.activeElement
+    if (state === 'closed' && box.current?.contains(at)) (at as HTMLElement).blur()
+  }, [visible, state, required])
 
   useEffect(() => {
     if (state !== 'open' || required) return
-    onReady(text => {
-      for (const ch of text) { guac.current.sendKeyEvent(1, keysym(ch)); guac.current.sendKeyEvent(0, keysym(ch)) }
-      box.current?.focus()
-    })
+    const press = (...keys: number[]) => { for (const k of keys) guac.current.sendKeyEvent(1, k); for (const k of keys.reverse()) guac.current.sendKeyEvent(0, k) }
+    onReady({ combo: (...keys) => { press(...keys); box.current?.focus() }, type: text => { for (const ch of text) press(keysym(ch)); box.current?.focus() } })
     return () => onReady(null)
   }, [state, required, onReady])
+
+  useEffect(() => {
+    if (state !== 'open' || sized.current === letter || !hasConsole(device)) return
+    sized.current = letter
+    if (device.protocol === 'ssh' && device.x11 !== false) { guac.current.sendKeyEvent(1, F26 + letter); guac.current.sendKeyEvent(0, F26 + letter); return }
+    const w = new Guacamole.StringWriter(guac.current.createArgumentValueStream('text/plain', 'font-size'))
+    w.sendText(String(LETTERS[letter])); w.sendEnd()
+  }, [state, letter, device])
 
   function answer(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

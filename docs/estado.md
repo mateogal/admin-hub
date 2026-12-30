@@ -26,6 +26,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Identidad del servidor en la terminal SSH clásica: otro puerto, equipos ya conocidos, servidor reemplazado, otro tipo de clave y olvidarla.
 - Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
 - Comandos guardados: generales y por cliente, en la terminal SSH clásica y en la gráfica. 2.300 caracteres con tildes y símbolos llegan iguales.
+- Sesiones en Edge y Chrome reales, automatizados y sin ventana: `Ctrl+K` llega a la consola, aviso antes de cerrar, pantalla completa con su barra y el teclado del equipo, varias consolas del mismo equipo, tamaño de letra en vivo (en la clásica y en la gráfica) y `Ctrl+Alt+Supr` por RDP (xrdp) y VNC.
 - Telnet: entrada automática en un Linux real y en un switch simulado que pide `Username:` o solo la clave; terminal del PC y comandos guardados.
 - Historial: sesiones web, puertos locales, terminal del PC y Edge reales; inactividad, suspensión, cortes y límites, con un reloj simulado.
 - Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.
@@ -42,6 +43,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Documentación en un servidor SMB real (se probó `\\localhost\C$`).
 - Historial con Escritorio remoto y una suspensión reales.
 - Telnet contra equipos de red reales.
+- `Ctrl+Alt+Supr` contra Windows, y `Alt+Tab`, Windows y `Ctrl+W` en pantalla completa con un teclado real (se comprobó que el Hub pide el teclado al navegador).
 - Reconexión con cortes reales de internet y después de suspender el PC, y la de Fortinet SSL.
 - Terminal SSH clásica contra routers y switches antiguos.
 - Copias de seguridad en una carpeta de red real.

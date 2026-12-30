@@ -196,7 +196,12 @@ aside footer { flex-wrap: wrap; } .extras { flex: 1 0 100%; display: flex; flex-
 .copies { max-height: 300px; } .copies li { display: flex; align-items: center; gap: 10px; } .copies li > span { flex: 1; }
 
 /* Archivos de una sesión */
-.panels { position: sticky; right: 0; display: flex; margin-left: auto; background: var(--raise); } .panels .tab { gap: 6px; color: var(--muted); } .panels .tab[aria-pressed=true] { background: var(--bg); color: var(--text); }
+.panels { position: sticky; right: 0; display: flex; margin-left: auto; background: var(--raise); box-shadow: 8px 0 var(--raise); } .panels .tab { gap: 6px; color: var(--muted); } .panels .tab[aria-pressed=true] { background: var(--bg); color: var(--text); }
+.panels[hidden] { display: none; } .panels .tab { padding: 0 9px; } .panels .tab:disabled { opacity: .4; } @media (max-width: 1000px) { .panels .tab .icon + span { display: none; } }
+/* Pantalla completa: la barra baja al llevar el mouse a la marca de arriba. Ocupa poco, para no tapar los botones de una ventana maximizada. */
+.hub.full { grid-template-rows: 0 minmax(0, 1fr); } .hub.full > .tabs { position: fixed; z-index: 15; inset: 0 0 auto; height: 40px; translate: 0 -100%; transition: translate .15s .15s; }
+.edge { position: fixed; z-index: 14; top: 0; left: calc(50% - 80px); width: 160px; height: 7px; border-radius: 0 0 7px 7px; background: rgb(128 140 142 / .55); }
+.edge:hover + .tabs, .hub.full > .tabs:hover, .hub.full > .tabs:has(:focus-visible) { translate: 0 0; }
 .xfer { width: min(370px, 45vw); min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); color: var(--text); overflow-y: auto; } .xfer[hidden] { display: none; }
 .xfer header { display: flex; align-items: center; gap: 4px; } .xfer h2 { flex: 1; margin: 0; font-size: 16px; } .xfer p { font-size: 13px; overflow-wrap: anywhere; }
 .xfer .docfiles { flex: 1 1 200px; min-height: 120px; max-height: none; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); } .xfer .open > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .xfer .open small { color: var(--muted); font-size: 12px; text-align: right; }

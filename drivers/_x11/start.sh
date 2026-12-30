@@ -1,5 +1,5 @@
 #!/bin/bash
-# DISPLAY_N, SIZE: los define el Hub. Los secretos llegan en ~/cfg y pasan a memoria.
+# DISPLAY_N, SIZE, LETRA (tamaño, de 0 a 6): los define el Hub. Los secretos llegan en ~/cfg y pasan a memoria.
 set -euo pipefail
 . /x11/common.sh
 prepare
@@ -15,4 +15,4 @@ xsetroot -solid '#0c1011'
 xrdb -merge /x11/Xresources
 openbox --config-file /x11/rc.xml >/dev/null 2>&1 &
 echo "LISTO"
-xterm -name consola -T Consola -e /x11/ssh.sh
+xterm -xrm "XTerm*initialFont: $((${LETRA:-2} + 1))" -name consola -T Consola -e /x11/ssh.sh

@@ -292,7 +292,7 @@ export async function identity(c: Client, d: Device) {
  * Consola SSH con aplicaciones gráficas: una pantalla virtual con `ssh -Y` que guacd muestra por VNC.
  * Cada sesión tiene su propio contenedor: un servidor no puede ver las ventanas de otro.
  */
-export async function openX11(c: Client, d: Device, size: string) {
+export async function openX11(c: Client, d: Device, size: string, letter = 2) {
   const used = displays.get(c.id) ?? new Set<number>()
   displays.set(c.id, used)
   let n = 1
@@ -304,7 +304,7 @@ export async function openX11(c: Client, d: Device, size: string) {
     used.delete(n)
   }
   try {
-    box = await consoleBox(c, d, '/x11/start.sh', [`DISPLAY_N=${n}`, `SIZE=${size}`])
+    box = await consoleBox(c, d, '/x11/start.sh', [`DISPLAY_N=${n}`, `SIZE=${size}`, `LETRA=${letter}`])
     await ready(box)
     const screen: Device = { ...d, protocol: 'vnc', host: '127.0.0.1', port: 5900 + n, username: '', password: '', privateKey: '' }
     return { screen, close, hostKey: () => hostKey(box!), watch: watchConsole(box) }

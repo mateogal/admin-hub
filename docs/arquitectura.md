@@ -65,6 +65,10 @@ asistente ── pregunta por trabajos (/api/assistant/next) ── lee carpetas
 
 **Consola SSH gráfica** (`gateway.openX11`): un contenedor por sesión con Xvnc, openbox, xterm y `ssh -Y`, que escucha solo en el `127.0.0.1` de la red del cliente. Se borra al cerrar la pestaña.
 
+**Letra de las consolas**: la elige la web, de 0 a 6, y viaja como `font` al abrir la sesión. Con la sesión abierta, la clásica y Telnet la cambian con el argumento `font-size` de guacd; la gráfica, con las teclas F26 a F32, que xterm traduce a sus tamaños.
+
+**Teclado en pantalla completa** (`useFull` en `App.tsx`): mientras el foco está en una sesión abierta, la web le pide al navegador las teclas del sistema (`navigator.keyboard.lock`, en Edge y Chrome). Las suelta al pasar a un panel o a otra pestaña, si la sesión termina y si el Hub se bloquea.
+
 **Programa externo** (`/native`): el Hub abre un puerto local (`tunnels.ts`) y devuelve un pase. El asistente lo canjea y abre el programa. En VNC, el Hub se autentica ante el equipo y ofrece una sesión ya abierta, una sola vez. En SSH, la terminal ejecuta `docker exec` sobre un contenedor de un solo uso; el asistente lo borra cuando se cierra la ventana, porque Docker no avisa.
 
 **Navegador** (`/browser`, `tunnels.openProxy`): el Hub abre un SOCKS5 en un puerto local fijo por cliente y manda cada conexión al relevo del contenedor VPN, que resuelve el nombre con el DNS del cliente. El asistente abre el navegador con ese proxy y un perfil por cliente. Un navegador ya abierto conserva su proxy, por eso el puerto no cambia mientras esté libre.

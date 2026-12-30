@@ -333,8 +333,8 @@ const classicOf = c => c.json.devices.find(d => d.protocol === 'ssh' && !d.x11)
 const status = async id => (await api('GET', '/status')).json[id] ?? { state: 'disconnected' }
 const until = async (id, want, ms = 60_000) => { const end = Date.now() + ms; let s; do { s = await status(id); if (want(s)) return s; await sleep(250) } while (Date.now() < end); return { ...s, late: true } }
 /** Sesión que queda abierta; `end` se cumple con el código con el que la cortó el Hub. */
-const hang = (client, d) => {
-  const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
+const hang = (client, d, font = 2) => {
+  const ws = new WebSocket(`${URL_.replace('http', 'ws')}/api/tunnel?client=${client}&device=${d.id}&w=1000&h=700&font=${font}`, { protocols: 'guacamole', headers: { cookie, origin: URL_ } })
   const s = { ws, code: '' }, alive = setInterval(() => { if (ws.readyState === 1) ws.send('3.nop;') }, 2000)   // como el navegador
   s.end = Promise.race([new Promise(done => { ws.onclose = () => { clearInterval(alive); s.code ||= 'cerrada'; done(s.code) } }), sleep(120_000).then(() => 'sigue abierta')])
   s.up = Promise.race([sleep(25_000), new Promise(done => { ws.onmessage = e => { const m = /5\.error,\d+\.[^,]*,\d+\.(\d+)/.exec(e.data); if (m) s.code = m[1]; for (const y of String(e.data).matchAll(/4\.sync,(\d+\.\d+)/g)) { ws.send(`4.sync,${y[1]};`); done() } } })])
@@ -684,6 +684,26 @@ await Promise.all([
     const asked = await redial({ ...hUser, config: ovpn + '\nstatic-challenge "Código" 1', use_otp: 'true' }, otp), glued = await redial({ ...hUser, config: ovpn, use_otp: 'true' }, otp)
     const used = await docker('exec', `${P}-srv-h`, 'tail', '-n', '2', '/tmp/entradas')
     ok('OpenVPN con doble factor, aparte o pegado a la contraseña', /^connected/.test(asked) && /^connected/.test(glued) && /^SCRV1:.*\nlab ovpn 1654321$/.test(used), [asked, glued, used].join(' | '))
+    // Dos consolas del mismo equipo a la vez, con distinta letra; después se cambia sin cerrarlas.
+    const gui = (await edit(H, c => { c.devices.push(dev[3]) }, { master: PASSWORD })).json.devices.at(-1)
+    const pair = [[h.json.devices[0], 0], [h.json.devices[0], 6], [gui, 0], [gui, 6]].map(([d, font], i) => ({ i, ...hang(H, d, font) }))
+    await Promise.all(pair.map(p => p.up))
+    const columns = (p, step) => new Promise(done => { void (async () => {
+      const file = `/tmp/letra-${p.i}-${step}`; let got = ''
+      // La gráfica muestra la pantalla antes de entrar al equipo, y lo escrito hasta ahí se pierde: se repite hasta que responda.
+      for (let i = 0; i < 25 && !got; i++) {
+        for (const ch of `stty size > ${file}\r`) { const k = String(ch === '\r' ? 0xff0d : ch.charCodeAt(0)); for (const on of [1, 0]) p.ws.send(`3.key,${k.length}.${k},1.${on};`) }
+        await sleep(600); got = await docker('exec', `${P}-srv-h`, 'cat', file).catch(() => '')
+      }
+      done(Number(got.split(' ')[1]) || 0)
+    })() })
+    const opened = await Promise.all(pair.map(p => columns(p, 'a')))
+    const swap = (p, size, f) => p.ws.send(p.i < 2 ? `4.argv,1.1,10.text/plain,9.font-size;4.blob,1.1,4.${btoa(size)};3.end,1.1;` : `3.key,5.${f},1.1;3.key,5.${f},1.0;`)
+    for (const p of pair) p.i % 2 ? swap(p, '9 ', 0xffd7) : swap(p, '26', 0xffd7 + 6)
+    await sleep(1500)
+    const swapped = await Promise.all(pair.map(p => columns(p, 'b')))
+    for (const p of pair) p.ws.close()
+    ok('dos consolas del mismo equipo a la vez, y la letra cambia sin cerrarlas', [0, 2].every(i => opened[i] > opened[i + 1] * 2 && opened[i + 1] > 20 && Math.abs(swapped[i] - opened[i + 1]) < 3 && Math.abs(swapped[i + 1] - opened[i]) < 3), JSON.stringify([opened, swapped, pair.map(p => p.code)]))
     const wrong = await redial({ ...hUser, password: 'otra', config: ovpn }), noUser = await redial({ config: ovpn })
     ok('OpenVPN explica si falta el usuario o el servidor lo rechaza', /^error .*rechazó el usuario/.test(wrong) && /^error .*pide usuario y contraseña/.test(noUser), wrong + ' | ' + noUser)
     await drop(H, 'h')

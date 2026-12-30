@@ -6,10 +6,9 @@ import { ClientView } from './ClientView.tsx'
 import { Login } from './Login.tsx'
 import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialog } from './Native.tsx'
 import { Notes } from './Notes.tsx'
-import { hasConsole } from './Commands.tsx'
-import { hasFiles, Session, type Panel } from './Session.tsx'
+import { Session, type Panel } from './Session.tsx'
 import { Settings } from './Settings.tsx'
-import { Action, Icon, Loading, Spinner } from './ui.tsx'
+import { Action, leaveQuietly, Loading, Spinner, useStay } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
@@ -45,7 +44,7 @@ export function App() {
   const check = useCallback(() => {
     return api('GET', '/session').then(s => {
       // El Hub se reinició: puede haber cambiado también la web.
-      if (boot.current && s.boot !== boot.current) { location.reload(); return }
+      if (boot.current && s.boot !== boot.current) { leaveQuietly(); location.reload(); return }
       boot.current = s.boot; live.current = s.authed || (s.locked && live.current); setSession(s); setDown(false)
     }, () => { if (!live.current) setDown(true) })
   }, [])
@@ -55,6 +54,8 @@ export function App() {
     return () => window.removeEventListener('hub:locked', check)
   }, [check])
   useIdle(session?.authed ? session.lockMinutes : 0, useCallback(() => { void api('POST', '/lock', {}).then(check, check) }, [check]))
+  // Al bloquearse, el teclado vuelve a ser del PC.
+  useEffect(() => { if (session?.locked && document.fullscreenElement) void document.exitFullscreen() }, [session?.locked])
   if (down) return <main className="login"><form onSubmit={e => { e.preventDefault(); setRetrying(true); void check().finally(() => setRetrying(false)) }}><h1>El Hub no responde</h1><p className="muted">Revisá que Docker esté encendido.</p><Action type="submit" className="primary" busy={retrying}>{retrying ? 'Reintentando…' : 'Reintentar'}</Action></form></main>
   if (!session) return <Loading>Abriendo Admin Hub…</Loading>
   return <>
@@ -62,6 +63,29 @@ export function App() {
     {!session.authed && <Login key={String(live.current)} initialized={session.initialized} idle={session.locked} over={live.current} notice={updateResult(session.update)} onDone={check} />}
   </>
 }
+
+/** Pantalla completa. Mientras se escribe en un equipo, también Alt+Tab, Windows, Ctrl+W y Esc van a él (Edge y Chrome). */
+function useFull(session: boolean) {
+  const [full, setFull] = useState(!!document.fullscreenElement)
+  useEffect(() => {
+    const look = () => setFull(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', look)
+    return () => document.removeEventListener('fullscreenchange', look)
+  }, [])
+  useEffect(() => {
+    const keys = (navigator as any).keyboard
+    if (!full || !session || !keys?.lock) return
+    // En un panel, o con la sesión cerrada, siguen siendo del PC.
+    const look = () => { if (document.activeElement?.closest('.screen:not(:has(+ .notice))')) keys.lock().catch(() => {}); else keys.unlock() }
+    look()
+    document.addEventListener('focusin', look); document.addEventListener('focusout', look)
+    return () => { document.removeEventListener('focusin', look); document.removeEventListener('focusout', look); keys.unlock() }
+  }, [full, session])
+  return full
+}
+/** Tamaño de letra de las consolas, de 0 a 6. Se recuerda en este navegador. */
+const LETTER = 'letra'
+const savedLetter = () => { try { const n = Number(localStorage.getItem(LETTER) ?? 2); return n >= 0 && n <= 6 ? Math.round(n) : 2 } catch { return 2 } }
 
 function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void }) {
   const [clients, setClients] = useState<PublicClient[] | null>(null)
@@ -82,6 +106,25 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const [form, setForm] = useState<{ client: string; device?: PublicDevice; like?: PublicDevice } | null>(null)
   const [proxy, setProxy] = useState<{ client: PublicClient; port: number } | null>(null)
   const [key, setKey] = useState<{ client: string; device: string } | null>(null)
+  const [letter, setLetter] = useState(savedLetter)
+  const resize = useCallback((n: number) => { setLetter(n); try { localStorage.setItem(LETTER, String(n)) } catch { /* bloqueado: vale hasta recargar */ } }, [])
+  /** Lugar de la barra donde la sesión a la vista pone sus botones. */
+  const [bar, setBar] = useState<HTMLDivElement | null>(null)
+  const inSession = tabs.some(t => t.key === active && t.kind === 'session')
+  const full = useFull(inSession)
+  useStay(tabs.some(t => t.kind === 'session'))
+  // Con muchas pestañas la barra se corre: que la activa no quede debajo de los botones.
+  useEffect(() => {
+    const nav = bar?.parentElement
+    if (!nav) return
+    const show = () => {
+      nav.style.scrollPaddingRight = `${bar.offsetWidth + 8}px`
+      nav.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    show()
+    window.addEventListener('resize', show)
+    return () => window.removeEventListener('resize', show)
+  }, [active, bar])
   const searchRef = useRef<HTMLInputElement>(null)
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), [])
@@ -98,11 +141,13 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Lo que ya fue al equipo es suyo: en una consola, Ctrl+K borra hasta el final de la línea.
+      if (e.defaultPrevented || (inSession && e.target === document.body)) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setActive('home'); setTimeout(() => searchRef.current?.select()) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [inSession])
 
   // Un archivo soltado fuera de lugar haría que el navegador lo abra y se pierdan las sesiones.
   useEffect(() => {
@@ -189,6 +234,19 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     for (const d of pages) await openNative(c, d)
   }, [connect, openNative])
 
+  /** Otra consola del mismo equipo. */
+  const openAgain = (c: PublicClient, d: PublicDevice) => {
+    let n = 2
+    while (tabs.some(t => t.key === `s:${c.id}:${d.id}:${n}`)) n++
+    const key = `s:${c.id}:${d.id}:${n}`
+    setTabs([...tabs, { key, client: c.id, title: `${d.name} (${n})`, kind: 'session', device: d.id }])
+    setActive(key)
+  }
+  const toggleFull = useCallback(async () => {
+    if (document.fullscreenElement) return document.exitFullscreen()
+    try { await document.documentElement.requestFullscreen(); setToast(`Para salir, ${'keyboard' in navigator ? 'mantené' : 'presioná'} Esc o llevá el mouse arriba, al centro.`) } catch { setToast('El navegador no permitió la pantalla completa.') }
+  }, [])
+
   const openPreview = useCallback((c: PublicClient, path: string) => {
     const key = `d:${c.id}:${path}`
     setTabs(t => (t.some(x => x.key === key) ? t : [...t, { key, client: c.id, title: path.split('/').pop()!, kind: 'doc', path }]))
@@ -196,12 +254,12 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   }, [])
 
   const showPanel = (key: string, panel?: Panel) => setPanels(p => ({ ...p, [key]: panel }))
-  const close = (key: string) => {
-    const i = tabs.findIndex(t => t.key === key)
-    const rest = tabs.filter(t => t.key !== key)
+  const close = (...keys: string[]) => {
+    const i = tabs.findIndex(t => t.key === active)
+    const rest = tabs.filter(t => !keys.includes(t.key))
     setTabs(rest)
-    showPanel(key)
-    if (active === key) setActive(rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
+    for (const k of keys) showPanel(k)
+    if (keys.includes(active)) setActive(rest[Math.min(i, rest.length - 1)]?.key ?? 'home')
   }
 
   async function onSaved(c: PublicClient) {
@@ -213,13 +271,11 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
 
   if (!clients) return <Loading>Cargando tus clientes…</Loading>
   const folders = clients.map(c => c.docsPath).filter(Boolean)
-  const now = tabs.find(t => t.key === active)
-  const nowDevice = now?.kind === 'session' ? clients.find(c => c.id === now.client)?.devices.find(d => d.id === now.device) : undefined
-  const toggle = (panel: Panel) => showPanel(active, panels[active] === panel ? undefined : panel)
   const keyClient = key && clients.find(c => c.id === key.client)
   const keyDevice = keyClient?.devices.find(d => d.id === key!.device)
   return (
-    <div className="hub">
+    <div className={full && inSession ? 'hub full' : 'hub'}>
+      {full && inSession && <div className="edge" title="Pestañas y herramientas" />}
       <nav className="tabs" aria-label="Pestañas">
         <button className={active === 'home' ? 'tab on' : 'tab'} onClick={() => setActive('home')}>Clientes</button>
         <button className={active === 'notes' ? 'tab on' : 'tab'} onClick={() => setActive('notes')}>Notas</button>
@@ -233,10 +289,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
             </div>
           )
         })}
-        {now && (hasFiles(nowDevice) || hasConsole(nowDevice)) && <div className="panels">
-          {hasConsole(nowDevice) && <button className="tab" aria-pressed={panels[now.key] === 'commands'} title="Comandos guardados" onClick={() => toggle('commands')}><Icon name="terminal" />Comandos</button>}
-          {hasFiles(nowDevice) && <button className="tab" aria-pressed={panels[now.key] === 'files'} title={`Pasar archivos entre este PC y ${now.title}`} onClick={() => toggle('files')}><Icon name="transfer" />Archivos</button>}
-        </div>}
+        <div className="panels" ref={setBar} hidden={!inSession} />
       </nav>
 
       <div className="home" hidden={active !== 'home'}>
@@ -295,14 +348,15 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
         if (!c) return null
         if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
-        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)} />
+        return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)}
+          bar={bar} letter={letter} onLetter={resize} onAgain={() => openAgain(c, d)} full={full} onFull={toggleFull} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}
       {asking && <Ask {...asking} onClose={ok => { asking.done(ok); setAsking(null) }} onError={fail} refresh={refresh} />}
       {noHelper && <HelperDialog onClose={() => setNoHelper(false)} />}
       {form && clients.some(c => c.id === form.client) && <DeviceForm client={clients.find(c => c.id === form.client)!} device={form.device} like={form.like} onClose={() => setForm(null)} onSaved={load}
-        onDeleted={async id => { tabs.filter(t => t.kind === 'session' && t.device === id).forEach(t => close(t.key)); await load() }} />}
+        onDeleted={async id => { close(...tabs.filter(t => t.kind === 'session' && t.device === id).map(t => t.key)); await load() }} />}
       {proxy && <ProxyDialog {...proxy} onClose={() => setProxy(null)} />}
       {port && <PortDialog {...port} onProxy={async () => { await showProxy(port.client); setPort(null) }} onClose={() => setPort(null)} />}
       {keyClient && keyDevice && <KeyDialog key={keyDevice.id} client={keyClient} device={keyDevice} ensureVpn={() => connectAndWait(keyClient)} onClose={() => setKey(null)} onDone={load} />}
