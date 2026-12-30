@@ -163,15 +163,21 @@ function Screen({ client, device, visible, onRetry, onCut, letter, onReady }: Sc
     window.addEventListener('focus', pushClipboard)
     input.addEventListener('blur', onBlur)
 
-    let timer = 0
+    let timer = 0, size = [el.clientWidth || innerWidth, el.clientHeight || innerHeight - 40]
+    const began = Date.now()
     const ro = new ResizeObserver(() => {
       clearTimeout(timer)
-      timer = window.setTimeout(() => { if (el.clientWidth) { g.sendSize(el.clientWidth, el.clientHeight); fit() } }, 200)
+      fit()
+      // Solo si cambió, y nunca al principio: si le llega mientras crea la consola, guacd la corta con un error.
+      timer = window.setTimeout(() => {
+        const now = [el.clientWidth, el.clientHeight]
+        if (now[0] && now.join() !== size.join()) { size = now; g.sendSize(...now) }
+      }, Math.max(200, began + 3000 - Date.now()))
     })
     ro.observe(el)
 
     g.connect(new URLSearchParams({
-      client: client.id, device: device.id, w: String(el.clientWidth || innerWidth), h: String(el.clientHeight || innerHeight - 40),
+      client: client.id, device: device.id, w: String(size[0]), h: String(size[1]),
       font: String(sized.current), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }).toString())
 

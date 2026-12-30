@@ -52,6 +52,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 - En Windows, el asistente arranca con `conhost.exe --headless`: `-WindowStyle Hidden` no oculta nada si la terminal predeterminada es Windows Terminal.
 - `instalar.cmd` es a la vez batch y PowerShell 5.1: va en UTF-8 sin BOM y con fin de línea CRLF. Los dos instaladores tienen que funcionar sueltos, sin el resto del proyecto.
 - Docker Hub permite 100 consultas por hora sin cuenta. Si las pruebas dan 429, hay que esperar.
+- `guacd` 1.6 corta una consola SSH recién abierta (“Unable to associate shell with PTY”) si le llega un cambio de tamaño mientras la crea. Por eso `Screen` lo manda solo si cambió, y nunca en los primeros 3 segundos. Se repite con demora: `tc qdisc add dev wg0 root netem delay 10ms` en el servidor del laboratorio.
 - Un canal abierto con `attach` puede recibir basura al principio (el cuerpo del propio pedido): marcá dónde empieza lo válido, como `files.sh`.
 - Si se cierra una terminal con `docker exec`, el proceso sigue en el contenedor: lo cierra el asistente.
 - Si cambia la etiqueta de `FROM` en `hub/Dockerfile`, cambiá también `NODE_BASE`: con ella se detectan versiones nuevas.
