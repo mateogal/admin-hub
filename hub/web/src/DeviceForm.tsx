@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Protocol, type PublicClient, type PublicDevice } from './api.ts'
-import { Action } from './ui.tsx'
+import { Action, DeviceIcon } from './ui.tsx'
 
 const PORTS: Record<Protocol, number> = { rdp: 3389, ssh: 22, vnc: 5900, web: 443, telnet: 23 }
 export const TYPES: [Protocol, string][] = [['rdp', 'Escritorio remoto (RDP)'], ['ssh', 'Consola SSH'], ['vnc', 'Pantalla VNC'], ['web', 'Página web'], ['telnet', 'Telnet']]
@@ -65,7 +65,7 @@ export function DeviceForm({ client, device: d, like, onClose, onSaved, onDelete
           <div className="choices" role="radiogroup" aria-label="Tipo de conexión">{TYPES.map(([p, label]) => (
             <label key={p} className={p === r.protocol ? 'choice on' : 'choice'}>
               <input type="radio" name="protocol" checked={p === r.protocol} onChange={() => set({ protocol: p, port: !r.port || r.port === String(PORTS[r.protocol]) || (r.protocol === 'web' && r.port === '80') ? String(PORTS[p]) : r.port, https: true })} />
-              <b>{label}</b>
+              <DeviceIcon type={p} /><b>{label}</b>
             </label>))}</div>
           <div className="line">
             <label className="wide">Nombre<input key={turn} autoFocus maxLength={80} value={r.name} placeholder={r.protocol === 'web' ? 'FortiGate' : 'Servidor de archivos'} onChange={e => set({ name: e.target.value })} /></label>

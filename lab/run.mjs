@@ -61,7 +61,7 @@ async function api(method, url, body, headers = {}) {
   const text = await r.text(); let json; try { json = JSON.parse(text) } catch {}
   return { status: r.status, json, text }
 }
-ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401 && (await api('GET', '/notes')).status === 401)
+ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401 && (await api('GET', '/notes')).status === 401 && (await api('GET', '/recent')).status === 401)
 ok('crear contraseña maestra', (await api('POST', '/setup', { password: PASSWORD })).status === 200)
 ok('rechaza otro origen', (await api('GET', '/clients', null, { origin: 'http://malo.example' })).status === 403)
 
@@ -414,6 +414,9 @@ await Promise.all([
     for (let i = 0; i < 20 && (!past.length || past.some(v => v.open && v.via === 'pc')); i++) { await sleep(500); past = (await api('GET', `/clients/${A}/history`)).json }
     const mark = past.map(v => `${v.name}:${v.via}${v.open ? ':abierta' : ''}`).sort().join()
     ok('el historial anota sesiones web y programas del PC', /listo/.test(typed) && unused.token && /Linux:pc,Linux:web/.test(mark) && /Linux clásico:pc(,|$)/.test(mark) && !/Apagado/.test(mark) && past.every(v => (v.via === 'navegador' || v.end - v.start >= 5000) && v.end - v.start < 120_000 && v.end <= Date.now()), JSON.stringify([mark, past, typed]))
+    // Otros grupos usan sus propios equipos al mismo tiempo: se miran solo los de este cliente.
+    const late = (await api('GET', '/recent')).json, mine = late.filter(r => r.client === A), right = d => mine.find(r => r.device === d.id)?.at === Math.max(...past.filter(v => v.device === d.id).map(v => v.end))
+    ok('los últimos equipos usados, de todos los clientes, sin repetir y del más nuevo al más viejo', right(classicOf(a)) && right(sshOf(a)) && !mine.some(r => r.device === dead.id) && late.length <= 8 && new Set(late.map(r => r.device)).size === late.length && late.every((r, i) => (!i || r.at <= late[i - 1].at) && Object.keys(r).sort().join() === 'at,client,device'), JSON.stringify([late, past]))
     const gone = past.find(v => v.name === 'Linux clásico' && v.via === 'pc')
     const wiped = await api('DELETE', `/clients/${A}/history/${gone?.id}`)
     ok('se puede quitar una entrada', wiped.status === 200 && !(await api('GET', `/clients/${A}/history`)).json.some(v => v.id === gone.id) && !/Linux:pc/.test(JSON.stringify((await api('GET', `/clients/${B}/history`)).json.map(v => `${v.name}:${v.via}`))), wiped.text)
@@ -779,6 +782,8 @@ ok('tras reiniciar el Hub pide la contraseña', (await api('GET', '/clients')).s
 await api('POST', '/login', { password: PASSWORD })
 ok('los datos y las VPN sobreviven al reinicio', (await api('GET', '/clients')).json?.length === 2 && (await api('GET', '/notes')).json?.[0]?.text === 'get system status' && (await api('GET', '/status')).json?.[B]?.state === 'connected')
 ok('el historial sobrevive al reinicio', !!visited && await visits() === visited, visited)
+const existing = new Set((await api('GET', '/clients')).json.flatMap(c => c.devices.map(d => `${c.id} ${d.id}`))), lately = (await api('GET', '/recent')).json
+ok('los últimos equipos no incluyen los que se borraron', lately.length > 0 && lately.every(r => existing.has(`${r.client} ${r.device}`)), JSON.stringify(lately))
 for (let i = 0; i < 40 && helperProc.exitCode === null; i++) await sleep(250)
 ok('el asistente termina solo y se puede volver a iniciar', helperProc.exitCode === 0 && (helperProc = await startHelper()) && await search('conexion') === 'Diagrama de conexión.md', helperProc.exitCode)
 const reopened = await Promise.all([open(B, b.json.devices[0]), ...a.json.devices.map(d => open(A, d))])

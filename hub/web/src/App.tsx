@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, fileUrl, type Drivers, type Field, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { ClientForm } from './ClientForm.tsx'
 import { DeviceForm } from './DeviceForm.tsx'
@@ -8,12 +8,29 @@ import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialo
 import { Notes } from './Notes.tsx'
 import { Session, type Panel } from './Session.tsx'
 import { Settings } from './Settings.tsx'
-import { Action, leaveQuietly, Loading, Spinner, useStay } from './ui.tsx'
+import { isLive, Start, tint } from './Start.tsx'
+import { Action, DeviceIcon, Icon, leaveQuietly, Loading, Spinner, useStay } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
 type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-export const tint = (hue = 0) => ({ '--h': hue }) as CSSProperties
+
+/** Un renglón de la lista: un cliente o, al buscar, uno de sus equipos. */
+interface Hit { key: string; client: PublicClient; device?: PublicDevice }
+/** Clientes y equipos que coinciden. `best`: el que se abre con Enter si no se elige otro. */
+function find(clients: PublicClient[], query: string, live: (c: PublicClient) => boolean) {
+  const words = fold(query).split(/\s+/).filter(Boolean), has = (hay: string) => words.every(w => hay.includes(w))
+  const found = clients.flatMap(client => {
+    const name = fold(client.name), all = client.devices.map(d => ({ d, hay: fold([d.name, d.host, d.folder ?? '', d.protocol].join(' ')) }))
+    if (!has([name, ...all.map(x => x.hay)].join(' '))) return []
+    const devices = words.length ? all.filter(x => has(`${name} ${x.hay}`) && words.some(w => x.hay.includes(w))).map(x => x.d) : []
+    return [{ client, named: has(name), devices }]
+  }).sort((a, b) => Number(live(b.client)) - Number(live(a.client)) || a.client.name.localeCompare(b.client.name, 'es'))
+  // Si queda un solo cliente, se ven todos sus equipos.
+  if (words.length && found.length === 1 && !found[0].devices.length) found[0].devices = found[0].client.devices
+  const hits: Hit[] = found.flatMap(f => [{ key: f.client.id, client: f.client }, ...f.devices.map(device => ({ key: `${f.client.id} ${device.id}`, client: f.client, device }))])
+  return { hits, best: hits.find(h => h.device || found.some(f => f.named && f.client === h.client)) ?? hits[0] }
+}
 
 /** Avisa cuando pasa el tiempo sin que nadie use el Hub, en ninguna de sus pestañas. 0 = nunca. */
 function useIdle(minutes: number, onIdle: () => void) {
@@ -156,12 +173,12 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop) }
   }, [])
 
-  const shown = useMemo(() => {
-    const words = fold(query).split(/\s+/).filter(Boolean)
-    return (clients ?? [])
-      .filter(c => { const hay = fold([c.name, ...c.devices.flatMap(d => [d.name, d.host, d.folder ?? ''])].join(' ')); return words.every(w => hay.includes(w)) })
-      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
-  }, [clients, query])
+  const lively = (clients ?? []).filter(c => isLive(statuses[c.id])).map(c => c.id).join()
+  const { hits, best } = useMemo(() => { const ids = lively.split(','); return find(clients ?? [], query, c => ids.includes(c.id)) }, [clients, query, lively])
+  /** Renglón elegido con las flechas al buscar. Sin búsqueda, es el cliente a la vista. */
+  const [cursor, setCursor] = useState('')
+  const at = query.trim() ? hits.find(h => h.key === cursor) ?? best : hits.find(h => h.key === selected)
+  useEffect(() => { if (cursor) document.querySelector('aside .row.on')?.scrollIntoView({ block: 'nearest' }) }, [cursor])
   const current = clients?.find(c => c.id === selected) ?? null
 
   /** Conecta la VPN si hace falta. Pide el código de doble factor cuando el plugin lo indica. */
@@ -234,6 +251,12 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     for (const d of pages) await openNative(c, d)
   }, [connect, openNative])
 
+  /** Elige un renglón de la lista: muestra el cliente o abre el equipo. */
+  const pick = (h?: Hit) => {
+    if (!h) return
+    setSelected(h.client.id)
+    if (h.device) { setQuery(''); return openDevices(h.client, [h.device]) }
+  }
   /** Otra consola del mismo equipo. */
   const openAgain = (c: PublicClient, d: PublicDevice) => {
     let n = 2
@@ -295,27 +318,26 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
       <div className="home" hidden={active !== 'home'}>
         <aside>
           <input ref={searchRef} type="search" autoFocus placeholder="Buscar cliente o equipo  (Ctrl+K)" aria-label="Buscar cliente o equipo"
-            value={query} onChange={e => setQuery(e.target.value)}
+            value={query} onChange={e => { setQuery(e.target.value); setCursor('') }}
             onKeyDown={e => {
-              const i = shown.findIndex(c => c.id === selected)
-              if (e.key === 'Enter' && shown.length) setSelected((shown[i] ?? shown[0]).id)
+              if (e.key === 'Enter') void pick(at ?? hits[0])
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
-                const n = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
-                if (n) setSelected(n.id)
+                const n = hits[Math.max(0, Math.min(hits.length - 1, (at ? hits.indexOf(at) : -1) + (e.key === 'ArrowDown' ? 1 : -1)))]
+                if (n) { setCursor(n.key); setSelected(n.client.id) }
               }
             }} />
           <ul>
-            {shown.map(c => (
-              <li key={c.id}>
-                <button className={c.id === selected ? 'row on' : 'row'} onClick={() => setSelected(c.id)} onDoubleClick={() => openDevices(c, c.devices.filter(d => d.autoOpen))}>
-                  <i className={`dot ${statuses[c.id]?.state ?? 'disconnected'}`} />
-                  <span>{c.name}</span>
-                  <small>{c.devices.length || ''}</small>
-                </button>
-              </li>
-            ))}
-            {!shown.length && query && <li className="muted pad">Nada coincide con “{query}”.</li>}
+            {!query && clients.length > 0 && <li><button className={current ? 'row' : 'row on'} onClick={() => setSelected(null)}><Icon name="home" /><span>Inicio</span></button></li>}
+            {hits.map((h, i) => { const c = h.client, live = isLive(statuses[c.id]), title = !query && lively && (i ? !live && isLive(statuses[hits[i - 1].client.id]) && 'Otros clientes' : 'Conectados'); return <Fragment key={h.key}>
+              {title && <li className="cap">{title}</li>}
+              <li>{h.device
+                ? <Action className={h === at ? 'row device on' : 'row device'} title={`Abrir ${h.device.name}`} onClick={() => pick(h)}><DeviceIcon type={h.device.protocol} /><span>{h.device.name}</span><small>{h.device.host}</small></Action>
+                : <button className={h === at ? 'row on' : 'row'} onClick={() => pick(h)} onDoubleClick={() => openDevices(c, c.devices.filter(d => d.autoOpen))}>
+                    <i className={`dot ${statuses[c.id]?.state ?? 'disconnected'}`} /><span>{c.name}</span><small>{c.devices.length || ''}</small>
+                  </button>}</li>
+            </Fragment> })}
+            {!hits.length && query && <li className="muted pad">Nada coincide con “{query}”.</li>}
           </ul>
           <footer>
             <div className="extras">
@@ -333,10 +355,11 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
                 onDevice={d => openDevices(current, [d])} onNative={d => openNative(current, d)} onBrowser={() => openBrowser(current)} onChanged={load} onForm={w => setForm({ client: current.id, ...w })} onPort={d => openPort(current, d)} onKey={d => setKey({ client: current.id, device: d.id })}
                 folders={folders} onFolder={async p => { try { await api('PUT', `/clients/${current.id}/docs`, { path: p }); await load() } catch (e) { fail(e) } }}
                 onOriginal={(p, folder) => openOriginal(current, p, folder)} onPreview={p => openPreview(current, p)} onEdit={() => setEditing(current)} onError={fail} />
+            : clients.length ? <Start clients={clients} drivers={drivers} statuses={statuses} turn={`${active} ${tabs.length}`} onClient={setSelected} onDevice={(c, d) => openDevices(c, [d])} onDisconnect={disconnect} />
             : <div className="empty">
-                <h2>{clients.length ? 'Elegí un cliente' : 'Agregá tu primer cliente'}</h2>
-                <p className="muted">{clients.length ? 'Escribí parte del nombre, o la IP de un equipo, y presioná Enter.' : 'Cargá su VPN, sus equipos y su carpeta de documentos en un solo formulario.'}</p>
-                {!clients.length && <button className="primary" onClick={() => setEditing('new')}>Nuevo cliente</button>}
+                <h2>Agregá tu primer cliente</h2>
+                <p className="muted">Cargá su VPN, sus equipos y su carpeta de documentos en un solo formulario.</p>
+                <button className="primary" onClick={() => setEditing('new')}>Nuevo cliente</button>
               </div>}
         </main>
       </div>

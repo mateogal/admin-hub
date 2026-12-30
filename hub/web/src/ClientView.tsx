@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Docs } from './Docs.tsx'
 import { api, type Driver, type PublicClient, type PublicDevice, type VpnStatus } from './api.ts'
-import { tint } from './App.tsx'
 import { DeviceMenu, nativeName } from './Native.tsx'
 import { FolderDialog } from './FolderDialog.tsx'
 import { History } from './History.tsx'
 import { TYPES } from './DeviceForm.tsx'
-import { Action, Icon, Loading, Spinner } from './ui.tsx'
+import { tint } from './Start.tsx'
+import { Action, DeviceIcon, Icon, Loading, Spinner } from './ui.tsx'
 import type { Reach } from '../../server/gateway.ts'
 
 const STATE = { disconnected: 'Desconectada', connecting: 'Conectando', connected: 'Conectada', error: 'Con error' }
@@ -112,7 +112,7 @@ export function ClientView({ client: c, folders, onFolder, driver, status, onEnt
               {!shut && <ul className="devices">{devices.map(d => (
                 <li key={d.id} draggable={!moving} aria-busy={moving === d.id || undefined} onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', d.name); setDragged(d) }} onDragEnd={() => { setDragged(null); setOver('') }}>
                   <Action className="open" title={d.protocol === 'web' ? 'Abrir en el navegador de tu PC' : 'Abrir en la web'} disabled={blocked} onClick={() => onDevice(d)}>
-                    <Light state={light(d)} />
+                    <Light state={light(d)} /><DeviceIcon type={d.protocol} />
                     <span><b>{d.name}</b><small>{d.host}:{d.port}</small>{light(d) === 'down' && <small className="error">{reach!.devices[d.id].message}</small>}</span>
                     {folder && <em>{d.protocol.toUpperCase()}</em>}{d.keyInfo?.installed && <em>Clave SSH</em>}{d.autoOpen && <em>Al entrar</em>}
                   </Action>

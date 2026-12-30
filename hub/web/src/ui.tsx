@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import type { Protocol } from './api.ts'
 
 /** Hasta cuándo no preguntar: la salida la inició el Hub (recargar, llamar al asistente). */
 let quiet = 0
@@ -31,9 +32,18 @@ const ICONS = {
   shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
   play: 'M8 5.5v13l10.5-6.5z',
   terminal: 'm5 7 5 5-5 5M12 17h7',
+  windows: 'M4 6.3 11 5v6.5H4zM13 4.6 20 3.4v8.1h-7zM4 13.5h7V20l-7-1.2zM13 13.5h7v8.1l-7-1.2z',
+  screen: 'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5zM12 16.5V20M8.5 20h7',
+  shell: 'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM7 9l3 3-3 3M12.5 15H17',
+  router: 'M5 13h14a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-3A1.5 1.5 0 0 1 5 13zM7.5 16h.01M11 16h.01M16.5 13V5M13.5 7.5l3-2.5 3 2.5',
+  globe: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c2.400 2.300 3.5 5.200 3.5 8.5s-1.100 6.200-3.5 8.5c-2.400-2.300-3.5-5.200-3.5-8.5S9.600 5.800 12 3.5z',
   transfer: 'M8 4v15M4 8l4-4 4 4M16 20V5M12 16l4 4 4-4',
 }
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className={`icon i-${name}`} viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>
+
+const KIND = { rdp: 'windows', vnc: 'screen', ssh: 'shell', telnet: 'router', web: 'globe' } as const
+/** Ícono del tipo de equipo. */
+export const DeviceIcon = ({ type }: { type: Protocol }) => <Icon name={KIND[type]} />
 
 /** Pantalla de espera. Aparece con un instante de demora, para que no parpadee si la carga es rápida. */
 export const Loading = ({ children }: { children: ReactNode }) => <div className="loading" role="status"><Spinner />{children}</div>

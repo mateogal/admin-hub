@@ -27,6 +27,8 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Archivos por SSH (con contraseña y con clave) y por RDP contra xrdp, en los dos sentidos: nombres con tildes y símbolos, 150 MB, archivos vacíos, permisos, reemplazo, cortes a la mitad y equipos sin SFTP. Con 50 ms de demora, 6 MB/s de subida y 10 de bajada.
 - Comandos guardados: generales y por cliente, en la terminal SSH clásica y en la gráfica. 2.300 caracteres con tildes y símbolos llegan iguales.
 - Sesiones en Edge y Chrome reales, automatizados y sin ventana: `Ctrl+K` llega a la consola, aviso antes de cerrar, pantalla completa con su barra y el teclado del equipo, varias consolas del mismo equipo, tamaño de letra en vivo (en la clásica y en la gráfica) y `Ctrl+Alt+Supr` por RDP (xrdp) y VNC.
+- Terminal SSH clásica: 50 aperturas seguidas con 10 y 20 ms de demora, sin errores. Antes de corregir el aviso de tamaño fallaban 3 de cada 14.
+- Inicio y buscador en Edge y Chrome reales: conectados, últimos equipos, búsqueda de equipos por nombre, IP y tipo, con teclado y con mouse, y en pantallas angostas.
 - Telnet: entrada automática en un Linux real y en un switch simulado que pide `Username:` o solo la clave; terminal del PC y comandos guardados.
 - Historial: sesiones web, puertos locales, terminal del PC y Edge reales; inactividad, suspensión, cortes y límites, con un reloj simulado.
 - Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.

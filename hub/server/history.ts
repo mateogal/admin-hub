@@ -122,6 +122,17 @@ export function list(client: string): (Visit & { open?: boolean })[] {
   ].sort((a, b) => b.start - a.start)
 }
 
+/** Últimos equipos usados, de cualquier cliente. Solo los que todavía existen. */
+export function recent(max = 8) {
+  const last = new Map<string, { client: string; device: string; at: number }>()
+  for (const v of [...vault.history(), ...[...live.values()].filter(counts).map(l => ({ ...l.visit, end: l.last }))]) {
+    const key = `${v.client} ${v.device}`
+    if (v.device && (last.get(key)?.at ?? 0) <= v.end) last.set(key, { client: v.client, device: v.device, at: v.end })
+  }
+  const known = new Set(vault.clients().flatMap(c => c.devices.map(d => `${c.id} ${d.id}`)))
+  return [...last].filter(([key]) => known.has(key)).map(([, r]) => r).sort((a, b) => b.at - a.at).slice(0, max)
+}
+
 /** Borra una visita o, sin `id`, todas las del cliente. */
 export async function remove(client: string, id?: string) {
   const now = Date.now()
