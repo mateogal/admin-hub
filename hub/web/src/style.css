@@ -6,6 +6,8 @@
   --ok: light-dark(#16a34a, #4ade80); --wait: light-dark(#d97706, #fbbf24);
   font: 14px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--text); background: var(--bg);
 }
+/* Tema elegido en Ajustes. Va en una regla: al compilar, `light-dark()` pasa a depender de estas y no ve un estilo en línea. */
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
@@ -45,8 +47,13 @@ body.locked > :not(.lockscreen) { visibility: hidden; } .lockscreen { position: 
 .tabs { display: flex; gap: 2px; padding: 5px 8px 0; background: var(--raise); overflow-x: auto; scrollbar-width: none; }
 .tab { flex: none; display: flex; align-items: center; border: 0; border-radius: 7px 7px 0 0; background: none; padding: 0 12px; max-width: 280px; }
 .tab.on { background: var(--bg); }
-.tab.client { padding: 0 4px 0 0; border-top: 3px solid hsl(var(--h) 55% 50%); }
-.tab.client button { border: 0; background: none; padding: 6px 4px 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Las pestañas de un cliente van juntas, bajo su nombre y su color. */
+.bunch { position: relative; flex: none; display: flex; align-items: stretch; border-top: 3px solid hsl(var(--h) 55% 50%); border-radius: 7px 7px 0 0; background: hsl(var(--h) 45% 50% / .13); }
+.owner { max-width: 150px; padding: 0 8px 0 11px; border: 0; border-radius: 0; background: none; font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .owner:hover { background: none; text-decoration: underline; }
+.tab.client { position: relative; padding: 0 4px 0 0; border-radius: 0; } .bunch .tab.client:last-child { border-top-right-radius: 5px; } .tab.client:hover { background: hsl(var(--h) 45% 50% / .16); } .tab.client.on { background: var(--bg); }
+.tab.client button { border: 0; background: none; padding: 5px 4px 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab.client button:first-child { display: flex; align-items: center; gap: 7px; } .tab.client button > span { overflow: hidden; text-overflow: ellipsis; } .tab.client .icon { width: 15px; height: 15px; color: var(--muted); } .tab.client .spin { margin: 0; color: var(--muted); } .tab.client .i-alert { color: var(--bad); }
+.before::before, .after::after { content: ''; position: absolute; z-index: 1; top: 2px; bottom: 2px; width: 3px; border-radius: 2px; background: var(--accent); } .before::before { left: -2px; } .after::after { right: -2px; }
 .tab.client .x { flex: none; padding: 2px 7px; border-radius: 5px; color: var(--muted); } .tab.client .x:hover { background: var(--line); }
 .home, .pane { grid-row: 2; grid-column: 1; min-height: 0; }
 .home { display: grid; grid-template-columns: 270px minmax(0, 1fr); }
@@ -203,6 +210,8 @@ aside footer { flex-wrap: wrap; } .extras { flex: 1 0 100%; display: flex; flex-
 .dialog section > button { justify-self: start; }
 .path { padding: 7px 10px; border-radius: 7px; background: var(--raise); overflow-wrap: anywhere; }
 .copies { max-height: 300px; } .copies li { display: flex; align-items: center; gap: 10px; } .copies li > span { flex: 1; }
+
+.themes { grid-template-columns: repeat(3, 1fr); }
 
 /* Archivos de una sesión */
 .panels { position: sticky; right: 0; display: flex; margin-left: auto; background: var(--raise); box-shadow: 8px 0 var(--raise); } .panels .tab { gap: 6px; color: var(--muted); } .panels .tab[aria-pressed=true] { background: var(--bg); color: var(--text); }

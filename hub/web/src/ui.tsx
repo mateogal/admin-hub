@@ -14,6 +14,15 @@ export function useStay(on: boolean) {
   }, [on])
 }
 
+export type Theme = 'auto' | 'light' | 'dark'
+const THEME = 'tema'
+export const savedTheme = (): Theme => { try { const t = localStorage.getItem(THEME); return t === 'light' || t === 'dark' ? t : 'auto' } catch { return 'auto' } }
+/** Tema claro u oscuro. Se recuerda en este navegador; sin elegir, es el del sistema. */
+export function setTheme(t: Theme) {
+  document.documentElement.dataset.theme = t
+  try { localStorage.setItem(THEME, t) } catch { /* bloqueado: vale hasta recargar */ }
+}
+
 export const Spinner = () => <i className="spin" aria-hidden="true" />
 
 const ICONS = {
@@ -32,6 +41,8 @@ const ICONS = {
   shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
   play: 'M8 5.5v13l10.5-6.5z',
   terminal: 'm5 7 5 5-5 5M12 17h7',
+  file: 'M7 3.5h6.5l5 5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5',
+  alert: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5v5.5M12 16.4h.01',
   windows: 'M4 6.3 11 5v6.5H4zM13 4.6 20 3.4v8.1h-7zM4 13.5h7V20l-7-1.2zM13 13.5h7v8.1l-7-1.2z',
   screen: 'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5zM12 16.5V20M8.5 20h7',
   shell: 'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM7 9l3 3-3 3M12.5 15H17',

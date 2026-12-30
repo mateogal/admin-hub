@@ -8,11 +8,11 @@ import { callHelper, HelperDialog, KeyDialog, nativeName, PortDialog, ProxyDialo
 import { Notes } from './Notes.tsx'
 import { Session, type Panel } from './Session.tsx'
 import { Settings } from './Settings.tsx'
-import { isLive, Start, tint } from './Start.tsx'
+import { isLive, Start } from './Start.tsx'
+import { join, Tabs, type Phase, type Tab } from './Tabs.tsx'
 import { Action, DeviceIcon, Icon, leaveQuietly, Loading, Spinner, useStay } from './ui.tsx'
 import { Updates, updateResult } from './Updates.tsx'
 
-type Tab = { key: string; client: string; title: string } & ({ kind: 'session'; device: string } | { kind: 'doc'; path: string })
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /** Un renglón de la lista: un cliente o, al buscar, uno de sus equipos. */
@@ -112,6 +112,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
   const [query, setQuery] = useState('')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, setActive] = useState('home')
+  const [phases, setPhases] = useState<Record<string, Phase>>({})
   /** Panel a la vista en cada pestaña. */
   const [panels, setPanels] = useState<Record<string, Panel | undefined>>({})
   const [editing, setEditing] = useState<PublicClient | 'new' | null>(null)
@@ -245,7 +246,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     if (!(await connect(c)) || !devices.length) return
     const pages = devices.filter(d => d.protocol === 'web'), screens = devices.filter(d => d.protocol !== 'web')
     const added = screens.map(d => ({ key: `s:${c.id}:${d.id}`, client: c.id, title: d.name, kind: 'session' as const, device: d.id }))
-    setTabs(t => [...t, ...added.filter(a => !t.some(x => x.key === a.key))])
+    setTabs(t => join(t, added))
     if (added.length) setActive(added[0].key)
     // El asistente abre de a una: cada página espera a la anterior.
     for (const d of pages) await openNative(c, d)
@@ -262,7 +263,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
     let n = 2
     while (tabs.some(t => t.key === `s:${c.id}:${d.id}:${n}`)) n++
     const key = `s:${c.id}:${d.id}:${n}`
-    setTabs([...tabs, { key, client: c.id, title: `${d.name} (${n})`, kind: 'session', device: d.id }])
+    setTabs(join(tabs, [{ key, client: c.id, title: `${d.name} (${n})`, kind: 'session', device: d.id }]))
     setActive(key)
   }
   const toggleFull = useCallback(async () => {
@@ -272,7 +273,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
 
   const openPreview = useCallback((c: PublicClient, path: string) => {
     const key = `d:${c.id}:${path}`
-    setTabs(t => (t.some(x => x.key === key) ? t : [...t, { key, client: c.id, title: path.split('/').pop()!, kind: 'doc', path }]))
+    setTabs(t => join(t, [{ key, client: c.id, title: path.split('/').pop()!, kind: 'doc', path }]))
     setActive(key)
   }, [])
 
@@ -302,16 +303,7 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
       <nav className="tabs" aria-label="Pestañas">
         <button className={active === 'home' ? 'tab on' : 'tab'} onClick={() => setActive('home')}>Clientes</button>
         <button className={active === 'notes' ? 'tab on' : 'tab'} onClick={() => setActive('notes')}>Notas</button>
-        {tabs.map(t => {
-          const owner = clients.find(c => c.id === t.client), name = owner?.name
-          return (
-            <div key={t.key} className={active === t.key ? 'tab client on' : 'tab client'} style={tint(owner?.hue)}
-              onAuxClick={e => { if (e.button === 1) close(t.key) }}>
-              <button title={`${name} · ${t.title}`} onClick={() => setActive(t.key)}><b>{name}</b> {t.title}</button>
-              <button className="x" aria-label={`Cerrar ${t.title}`} onClick={() => close(t.key)}>×</button>
-            </div>
-          )
-        })}
+        <Tabs tabs={tabs} active={active} clients={clients} phases={phases} onActive={setActive} onClose={close} onOrder={setTabs} onClient={id => { setSelected(id); setActive('home') }} />
         <div className="panels" ref={setBar} hidden={!inSession} />
       </nav>
 
@@ -366,13 +358,14 @@ function Hub({ onLogout, onLock }: { onLogout: () => void; onLock: () => void })
 
       <Notes hidden={active !== 'notes'} onError={fail} />
 
-      {tabs.map(t => {
+      {/* En un orden fijo: mover una pestaña no debe mover lo que muestra, porque un documento se volvería a cargar. */}
+      {[...tabs].sort((a, b) => (a.key < b.key ? -1 : 1)).map(t => {
         const c = clients.find(c => c.id === t.client)
         if (!c) return null
         if (t.kind === 'doc') return <div key={t.key} className="pane" hidden={active !== t.key}><Preview title={t.title} src={fileUrl(t.client, t.path) + (/\.pdf$/i.test(t.path) ? '#toolbar=0' : '')} /></div>
         const d = c.devices.find(d => d.id === t.device)
         return d && <Session key={t.key} client={c} device={d} vpn={statuses[c.id] ?? { state: 'disconnected' }} visible={active === t.key} onRetryVpn={() => connect(c)} onCut={refresh} panel={panels[t.key]} onPanel={p => showPanel(t.key, p)}
-          bar={bar} letter={letter} onLetter={resize} onAgain={() => openAgain(c, d)} full={full} onFull={toggleFull} />
+          bar={bar} letter={letter} onLetter={resize} onAgain={() => openAgain(c, d)} full={full} onFull={toggleFull} onPhase={p => setPhases(all => ({ ...all, [t.key]: p }))} />
       })}
 
       {editing && <ClientForm folders={folders} client={editing === 'new' ? null : editing} drivers={drivers} onClose={() => setEditing(null)} onSaved={onSaved} onDeleted={onDeleted} />}

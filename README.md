@@ -134,7 +134,9 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Cambiar la letra de la consola | **A−** y **A+**. Vale para todas las consolas y se recuerda |
 | Enviar `Ctrl+Alt+Supr` | El botón, arriba a la derecha en Escritorio remoto y VNC |
 | Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
-| Trabajar con varios clientes | Cada sesión es una pestaña con el color de su cliente |
+| Trabajar con varios clientes | Las pestañas van juntas por cliente, con su nombre y color. Clic en el nombre para ver su ficha |
+| Ordenar las pestañas | Arrastralas. Si la soltás sobre otro cliente, se mueven todas las del grupo |
+| Ver si una sesión se cortó | Su pestaña muestra un signo de exclamación rojo. Mientras se abre o se reconecta, un indicador que gira |
 | Cerrar una pestaña | La `×` o clic con el botón central |
 | Copiar y pegar | Portapapeles compartido (el navegador pide permiso). En terminales, `Ctrl+Shift+C` y `Ctrl+Shift+V` |
 | Abrir un documento | Clic en el archivo: abre el original con su programa |
@@ -142,6 +144,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Mirarlo sin salir de la web | **Vista rápida** (PDF, imágenes y texto) |
 | Ir a la carpeta | **Abrir en el PC** |
 | Elegir otra carpeta | **Cambiar carpeta**, en la ficha del cliente |
+| Usar tema claro u oscuro | **Ajustes** → **Tema**. Sin elegir, es el de tu sistema |
 
 **Bloquear** cierra la sesión web, pero no desconecta las VPN.
 

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BackupState } from '../../server/backup.ts'
 import { api } from './api.ts'
 import { FolderPicker, shown, withHelper } from './Folders.tsx'
-import { Action, leaveQuietly, Spinner } from './ui.tsx'
+import { Action, leaveQuietly, savedTheme, setTheme, Spinner, type Theme } from './ui.tsx'
 
 interface State { lockMinutes: number; backup: BackupState }
 const LOCK: [number, string][] = [[5, '5 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [120, '2 horas'], [0, 'Nunca']]
+const THEMES: [Theme, string][] = [['auto', 'Como el sistema'], ['light', 'Claro'], ['dark', 'Oscuro']]
 const UNDO = 'antes-de-restaurar.json'
 const when = (t: number) => new Date(t).toLocaleString('es', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
@@ -75,6 +76,7 @@ export function Settings({ onError, onLock }: { onError: (e: unknown) => void; /
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [theme, choose] = useState(savedTheme)
 
   const load = useCallback(() => api<State>('GET', '/settings').then(setState, () => {}), [])
   useEffect(() => { void load(); const t = setInterval(load, open ? 5000 : 60_000); return () => clearInterval(t) }, [load, open])
@@ -105,6 +107,11 @@ export function Settings({ onError, onLock }: { onError: (e: unknown) => void; /
           <div className="actions"><button onClick={() => setView('main')}>Volver</button><CopyFile onPick={setSource}>Elegir un archivo</CopyFile></div>
         </> : <>
           {note && <p className="done" role="status">{note}</p>}
+          <section>
+            <h3 id="tema">Tema</h3>
+            <div className="choices themes" role="radiogroup" aria-labelledby="tema">{THEMES.map(([t, label]) => <label key={t} className={t === theme ? 'choice on' : 'choice'}>
+              <input type="radio" name="theme" checked={t === theme} onChange={() => { choose(t); setTheme(t) }} />{label}</label>)}</div>
+          </section>
           <section>
             <h3>Copias de seguridad</h3>
             <p className="muted">El Hub guarda una por día, cifrada, y conserva las últimas 30. Incluye clientes, equipos, claves y notas.</p>

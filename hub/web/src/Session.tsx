@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import Guacamole from 'guacamole-common-js'
 import { Commands, hasConsole } from './Commands.tsx'
 import { dropped, Files } from './Files.tsx'
+import type { Phase } from './Tabs.tsx'
 import { Action, Icon, Spinner } from './ui.tsx'
 import type { PublicClient, PublicDevice, VpnStatus } from './api.ts'
 
@@ -22,7 +23,9 @@ interface Props { client: PublicClient; device: PublicDevice; vpn: VpnStatus; vi
   letter: number; onLetter: (n: number) => void
   /** Abre otra sesión del mismo equipo. */
   onAgain: () => void
-  full: boolean; onFull: () => unknown }
+  full: boolean; onFull: () => unknown
+  /** Avisa cómo está la sesión, para marcarlo en su pestaña. */
+  onPhase: (p: Phase) => void }
 export type Panel = 'files' | 'commands'
 /** El Hub avisa con este código que se cortó la VPN (`CUT` en guac.ts). */
 const CUT = 767
@@ -30,7 +33,7 @@ const CUT = 767
 export const hasFiles = (d?: PublicDevice) => d?.protocol === 'ssh' || d?.protocol === 'rdp'
 
 /** Espera a la VPN y después abre el escritorio o la terminal. */
-export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel, bar, letter, onLetter, onAgain, full, onFull }: Props) {
+export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel, onPanel, bar, letter, onLetter, onAgain, full, onFull, onPhase }: Props) {
   const [started, setStarted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => { if (vpn.state === 'connected') setStarted(true) }, [vpn.state])
@@ -39,6 +42,9 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
   const [cut, setCut] = useState(false)
   const lost = useCallback(() => { void onCut().then(() => setCut(true)) }, [onCut])
   useEffect(() => { if (cut && vpn.state === 'connected') { setCut(false); setAttempt(a => a + 1) } }, [cut, vpn.state])
+  const [screen, setScreen] = useState<Phase>('opening')
+  const phase = started && !cut ? screen : vpn.state === 'connected' || vpn.state === 'connecting' ? 'opening' : 'closed'
+  useEffect(() => onPhase(phase), [phase])
   // Una vez abierto queda montado, para no cortar lo que se está subiendo.
   const [used, setUsed] = useState<Panel[]>([])
   useEffect(() => { if (panel) setUsed(u => (u.includes(panel) ? u : [...u, panel])) }, [panel])
@@ -67,7 +73,7 @@ export function Session({ client, device, vpn, visible, onRetryVpn, onCut, panel
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
       onDrop={e => { setOver(false); if (can && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIncoming(dropped(e.dataTransfer)); onPanel('files') } }}>
       <div className="stage">
-      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} letter={letter} onReady={setRemote} />
+      {started && !cut ? <Screen key={attempt} client={client} device={device} visible={visible} onRetry={retry} onCut={lost} letter={letter} onReady={setRemote} onState={setScreen} />
         : <div className="notice">
             {vpn.state === 'connecting' || vpn.state === 'connected'
               ? <><Spinner /><h2>{cut ? 'Reconectando' : 'Conectando'} la VPN de {client.name}</h2><p>{vpn.message}</p><p className="muted">{device.name} se abre {cut ? 'de nuevo ' : ''}solo cuando esté lista.</p>
@@ -94,13 +100,15 @@ const LETTERS = [9, 11, 13, 15, 18, 22, 26], F26 = 0xffd7
 interface ScreenProps { client: PublicClient; device: PublicDevice; visible: boolean; onRetry: () => void; onCut: () => void
   letter: number
   /** Entrega cómo escribir en la sesión mientras está abierta. */
-  onReady: (remote: Remote | null) => void }
-function Screen({ client, device, visible, onRetry, onCut, letter, onReady }: ScreenProps) {
+  onReady: (remote: Remote | null) => void
+  onState: (s: Phase) => void }
+function Screen({ client, device, visible, onRetry, onCut, letter, onReady, onState }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const guac = useRef<any>(null)
   /** Tamaño de letra que ya tiene la sesión. */
   const sized = useRef(letter)
-  const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening')
+  const [state, setState] = useState<Phase>('opening')
+  useEffect(() => onState(state), [state])
   const [error, setError] = useState('')
   const [required, setRequired] = useState<string[] | null>(null)
 

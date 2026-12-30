@@ -55,7 +55,9 @@ function settings(d: Device, timezone: string, letter: number): Record<string, s
       // Los archivos los maneja el Hub en esa carpeta; el equipo la ve como una unidad.
       'enable-drive': 'true', 'drive-name': 'AdminHub', 'drive-path': drivePath(d), 'create-drive-path': 'true', 'disable-download': 'true', 'disable-upload': 'true',
     }
-    case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': LETTERS[letter], 'color-scheme': 'gray-black', timezone, 'server-alive-interval': '30',
+    case 'ssh': if (!d.webKey) throw new Error('No se comprobó la identidad del servidor'); return { ...common, 'private-key': d.privateKey, 'font-size': LETTERS[letter], 'color-scheme': 'gray-black', timezone,
+      // guacd se entera de que la consola terminó (`exit`) recién cuando le toca mandar esta señal de vida.
+      'server-alive-interval': '5',
       // guacd corta antes de enviar la contraseña si el servidor no se presenta con esta clave.
       'host-key': `${d.port === 22 ? d.host : `[${d.host}]:${d.port}`} ${d.webKey}` }
     // De fábrica solo reconoce “login:”. Al final de la línea, salvo códigos de la terminal: un “Last login: ayer” no es un pedido.
