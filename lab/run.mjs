@@ -687,7 +687,8 @@ print(json.dumps({"files":{i.filename:None if i.is_dir() else hashlib.sha256(z.r
         const s = hang(G, named('Telnet')); await s.up
         const inside = await seenBy('pgrep -u tecnico -fa "^-?bash|^-sh" || true', /sh/)
         // Sin pasar por la línea de comandos: ese servidor no tiene idioma configurado y ahí descarta los acentos.
-        await typing(s, 'head -n1 > /tmp/telnet-web'); await sleep(500); await typing(s, 'ñandú'); const wrote = await seenBy('cat /tmp/telnet-web', /./)
+        // Con -istrip: según cuándo le llega la negociación de guacd, ese servidor queda en 7 bits.
+        await typing(s, 'stty -istrip; head -n1 > /tmp/telnet-web'); await sleep(500); await typing(s, 'ñandú'); const wrote = await seenBy('cat /tmp/telnet-web', /./)
         await sleep(4000); await typing(s, 'exit'); s.ws.close()
         ok('Telnet en la web entra solo y escribe bien', wrote === 'ñandú', JSON.stringify([inside, wrote, s.code]))
       })(),

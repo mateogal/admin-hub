@@ -34,13 +34,13 @@ const only = process.argv[2]
 if (only === 'clean') process.exit(0)
 
 const dir = mkdtempSync(path.join(tmpdir(), 'adminhub-lab-i-'))
-const src = path.join(dir, 'autor'), origin = path.join(dir, 'origen.git'), later = path.join(dir, 'despues.git')
+const src = path.join(dir, 'autor'), origin = path.join(dir, 'origen.git'), later = path.join(dir, 'despues.git'), before = path.join(dir, 'linux.git')
 const git = (...a) => sh('git', '-c', 'user.name=Lab', '-c', 'user.email=lab@example.invalid', '-c', 'core.autocrlf=false', '-C', src, ...a)
 mkdirSync(src)
 for (const f of (await sh('git', '-C', root, 'ls-files', '-co', '--exclude-standard')).split('\n')) if (existsSync(path.join(root, f))) cpSync(path.join(root, f), path.join(src, f))
 await git('init', '-q', '-b', 'main'); await git('add', '-A'); await git('commit', '-qm', 'Versión inicial'); await git('tag', 'v1.9.0')
 // Un cambio subido y sin publicar: no se instala hasta que salga la versión que lo trae.
-writeFileSync(path.join(src, 'nuevo.txt'), 'nuevo'); await git('add', '-A'); await git('commit', '-qm', 'Sin publicar'); await git('clone', '-q', '--bare', src, origin)
+writeFileSync(path.join(src, 'nuevo.txt'), 'nuevo'); await git('add', '-A'); await git('commit', '-qm', 'Sin publicar'); await Promise.all([origin, before].map(d => git('clone', '-q', '--bare', src, d))) // Una para cada sistema: corren a la vez.
 await git('tag', 'v1.10.0'); await git('clone', '-q', '--bare', src, later)
 
 async function windows() {
@@ -73,7 +73,7 @@ async function linux() {
     sed 's/ / +/g; s/^/+/' /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
     apt-get update -q && apt-get install -yq --no-install-recommends sudo ca-certificates iptables && useradd -m -s /bin/bash colega && echo 'colega ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/colega
     mkdir -p /etc/docker && echo '{"registry-mirrors":["https://${MIRROR}"]}' > /etc/docker/daemon.json`)
-  await docker('cp', origin, `${BOX}:/home/colega/origen.git`); await docker('cp', path.join(root, 'instalar.sh'), `${BOX}:/home/colega/instalar.sh`)
+  await docker('cp', before, `${BOX}:/home/colega/origen.git`); await docker('cp', path.join(root, 'instalar.sh'), `${BOX}:/home/colega/instalar.sh`)
   await docker('exec', BOX, 'chown', '-R', 'colega:', '/home/colega')
   const run = () => show('docker', ['exec', '-u', 'colega', '-w', '/home/colega', '-e', 'HOME=/home/colega', '-e', 'ADMINHUB_SI=1', '-e', 'ADMINHUB_REPO=/home/colega/origen.git', BOX, 'bash', 'instalar.sh'])
   const session = () => docker('exec', BOX, 'curl', '-s', 'http://localhost:8420/api/session')

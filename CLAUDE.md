@@ -20,7 +20,7 @@ cd hub && npm ci                 # dependencias locales, para verificar tipos
 cd hub && npm run check          # tipos
 node lab/run.mjs                 # prueba integral; deja el laboratorio en :8421
 node lab/actualizar.mjs          # prueba de actualizaciones, en :8422; puede correr junto con la anterior
-node lab/instalar.mjs            # prueba de los instaladores; la de Linux arranca en un Debian vacío
+node lab/instalar.mjs            # prueba de los instaladores; la de Linux arranca en un Debian vacío. No la corras junto con las otras: comparten puertos y consola
 node lab/run.mjs clean           # borra el laboratorio
 ```
 

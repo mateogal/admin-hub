@@ -97,9 +97,8 @@ try {
     } else { Note 'Esta copia no viene de Git: funciona, pero no va a poder actualizarse desde la web.' }
   } else {
     if ((Test-Path $destino) -and (Get-ChildItem $destino -Force | Select-Object -First 1)) { Stop-Install "La carpeta $destino ya existe y tiene otras cosas. Movela o borrala, y volvé a ejecutar esto." }
-    Write-Host '  Si GitHub pide que inicies sesión, usá una cuenta con acceso al proyecto.'
     & git clone $repo $destino
-    if ($LASTEXITCODE -ne 0) { Stop-Install 'No se pudo descargar. El proyecto puede ser privado: pedile acceso en GitHub a quien te pasó este archivo.' }
+    if ($LASTEXITCODE -ne 0) { Stop-Install 'No se pudo descargar. Revisá la conexión a Internet y volvé a ejecutar esto.' }
     $version = Get-Published 'refs/tags'
     if ($version) { & git -C $destino reset -q --hard "refs/tags/$version^0" }
   }

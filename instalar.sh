@@ -95,8 +95,7 @@ if [ -f "$destino/docker-compose.yml" ]; then
   else aviso 'Esta copia no viene de Git: funciona, pero no va a poder actualizarse desde la web.'; fi
 else
   [ -z "$(ls -A "$destino" 2>/dev/null)" ] || fin "La carpeta $destino ya existe y tiene otras cosas. Movela o borrala, y volvé a ejecutar esto."
-  echo '  Si GitHub pide usuario y contraseña, la contraseña es un token de acceso. Con GitHub CLI es más simple: gh auth login && gh auth setup-git'
-  git clone "$repo" "$destino" || fin 'No se pudo descargar. El proyecto puede ser privado: pedile acceso en GitHub a quien te pasó este archivo.'
+  git clone "$repo" "$destino" || fin 'No se pudo descargar. Revisá la conexión a Internet y volvé a ejecutar esto.'
   version=$(publicada refs/tags)
   [ -z "$version" ] || git -C "$destino" reset -q --hard "refs/tags/$version^0"
 fi

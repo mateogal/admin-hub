@@ -34,7 +34,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Pestañas en Edge y Chrome reales: agrupadas por cliente, ordenadas arrastrando sin cortar ni recargar nada, plegadas con las sesiones abiertas, y marcadas al cortarse aunque estén plegadas. Tema claro, oscuro o el del sistema.
 - Dos sesiones a la par en Edge y Chrome reales: cada clic elige a cuál va el teclado, copiar de una y pegar en la otra, pantalla completa y ventana angosta.
 - Avisos de VPN cortada en Edge y Chrome reales, y con Edge minimizado 7 minutos: llegan a los 2 segundos, aunque el navegador frene los relojes de la página. También con el Hub bloqueado por inactividad.
-- Telnet: entrada automática en un Linux real y en un switch simulado que pide `Username:` o solo la clave; terminal del PC y comandos guardados.
+- Telnet: entrada automática en un Linux real y en un switch simulado que pide `Username:` o solo la clave; terminal del PC y comandos guardados. El `telnetd` clásico de Linux pide 8 bits y `guacd` no los acepta: según la demora de la red, puede perder los acentos. Se corrige con `stty -istrip`.
 - Historial: sesiones web, puertos locales, terminal del PC y Edge reales; inactividad, suspensión, cortes y límites, con un reloj simulado.
 - Copias de seguridad: diaria en el PC, en una carpeta elegida con los asistentes de Windows y Linux, límite de 30, restaurar, deshacer y empezar un Hub vacío desde una copia.
 - Cambio de contraseña maestra: cierra los otros ingresos y las copias viejas siguen abriendo con la anterior.

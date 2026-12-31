@@ -25,7 +25,7 @@ Probado en Windows 11 con Docker Desktop. En Linux usa los mismos contenedores, 
 
 El instalador revisa el equipo, instala Git y Docker si faltan, descarga la última versión publicada, la pone en marcha, instala el asistente y deja un acceso directo. Antes de instalar programas pregunta. Si pide reiniciar o algo se corta, ejecutalo otra vez: sigue donde quedó y no borra datos.
 
-El proyecto es privado: cada persona necesita que su cuenta de GitHub tenga acceso (*Settings → Collaborators*). Alcanza con pasarle el enlace a la [última versión](https://github.com/mateogal/admin-hub/releases/latest): en **Assets** está el instalador de cada sistema, y el resto lo baja solo.
+Bajá el de tu sistema, de la [última versión](https://github.com/mateogal/admin-hub/releases/latest): [`instalar.cmd`](https://github.com/mateogal/admin-hub/releases/latest/download/instalar.cmd) para Windows o [`instalar.sh`](https://github.com/mateogal/admin-hub/releases/latest/download/instalar.sh) para Linux. El resto lo descarga solo y no hace falta una cuenta de GitHub.
 
 ### Windows 10 / 11
 
@@ -299,7 +299,7 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando sale una v
 | Versiones publicadas de Admin Hub | 6 horas, mientras el asistente está en uso |
 | Versiones nuevas de Node y `guacd`, y paquetes de Debian de cada imagen | 24 horas |
 
-- Necesita el [asistente](#asistente-para-programas-y-documentos), Git y que hayas instalado con `git clone`. El asistente usa tu sesión de Git, así que sirve con repositorios privados.
+- Necesita el [asistente](#asistente-para-programas-y-documentos), Git y que hayas instalado con `git clone`. El asistente usa tu sesión de Git, así que también sirve con una copia privada del repositorio.
 - Las VPN siguen conectadas; cada una usa su imagen nueva la próxima vez que la conectes. Las sesiones abiertas se cierran si el Hub se reinicia.
 - Si la versión nueva no se puede construir o no arranca, vuelve sola a la anterior.
 - Tus cambios locales se conservan. Si chocan con la versión nueva, avisa y no toca nada.
