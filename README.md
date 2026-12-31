@@ -136,6 +136,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Enviar `Ctrl+Alt+Supr` | El botón, arriba a la derecha en Escritorio remoto y VNC |
 | Pasar archivos por SSH o RDP | Arrastralos sobre la sesión, o **Archivos**, arriba a la derecha |
 | Trabajar con varios clientes | Las pestañas van juntas por cliente, con su nombre y color. Clic en el nombre para ver su ficha |
+| Plegar las pestañas de un cliente | La flecha al lado de su nombre. Queda a la vista solo la que estás usando y el número dice cuántas hay plegadas |
 | Ordenar las pestañas | Arrastralas. Si la soltás sobre otro cliente, se mueven todas las del grupo |
 | Ver si una sesión se cortó | Su pestaña muestra un signo de exclamación rojo. Mientras se abre o se reconecta, un indicador que gira |
 | Cerrar una pestaña | La `×` o clic con el botón central |

@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type DragEvent, type MouseEvent } from 'react'
 import type { PublicClient } from './api.ts'
 import { tint } from './Start.tsx'
 import { DeviceIcon, Icon, Spinner } from './ui.tsx'
@@ -21,12 +21,18 @@ export function move(tabs: Tab[], key: string, to: string, after: boolean) {
   return rest.toSpliced(rest.indexOf(after ? near.at(-1)! : near[0]) + Number(after), 0, ...moving)
 }
 
+// Sin tomar el foco: después se sigue escribiendo en el equipo.
+const keep = (e: MouseEvent) => e.preventDefault()
+
 interface Props {
   tabs: Tab[]; active: string; /** La que se ve al lado de la activa. */ twin?: string; clients: PublicClient[]; phases: Record<string, Phase>
   onActive: (key: string) => void; onClose: (key: string) => void; onOrder: (tabs: Tab[]) => void; onClient: (id: string) => void
 }
-/** Pestañas abiertas, agrupadas por cliente. Se reordenan arrastrándolas. */
+/** Pestañas abiertas, agrupadas por cliente. Se reordenan arrastrándolas. Un grupo plegado deja a la vista solo lo que está en pantalla. */
 export function Tabs({ tabs, active, twin, clients, phases, onActive, onClose, onOrder, onClient }: Props) {
+  const [folded, setFolded] = useState<string[]>([])
+  // Con una sola pestaña no hay qué plegar: si después se abren más, se ven todas.
+  useEffect(() => setFolded(f => f.filter(id => tabs.filter(t => t.client === id).length > 1)), [tabs])
   const [held, setHeld] = useState<Tab | null>(null)
   /** Dónde caería lo que se arrastra: una pestaña o, si es de otro cliente, todo su grupo. */
   const [spot, setSpot] = useState<{ on: string; after: boolean } | null>(null)
@@ -41,11 +47,14 @@ export function Tabs({ tabs, active, twin, clients, phases, onActive, onClose, o
   }
   const drop = () => { setHeld(null); setSpot(null) }
   return [...new Set(tabs.map(t => t.client))].map(id => {
-    const c = clients.find(c => c.id === id)
+    const c = clients.find(c => c.id === id), own = tabs.filter(t => t.client === id), shut = folded.includes(id)
+    const away = shut ? own.filter(t => t.key !== active && t.key !== twin) : [], state = (t: Tab) => (t.kind === 'session' ? phases[t.key] ?? 'opening' : 'open')
+    const toggle = () => setFolded(shut ? folded.filter(f => f !== id) : [...folded, id]), names = away.map(t => t.title).join(', ')
     return <div key={id} data-on={id} className={`bunch${side(id)}`} style={tint(c?.hue)} onDragOver={e => over(e, id)}
       onDrop={e => { if (!held) return; e.preventDefault(); if (spot) onOrder(move(tabs, held.key, spot.on, spot.after)); drop() }}>
+      {own.length > 1 && <button className="fold" aria-expanded={!shut} title={`${shut ? 'Desplegar' : 'Plegar'} las pestañas de ${c?.name}`} aria-label={`${shut ? 'Desplegar' : 'Plegar'} las pestañas de ${c?.name}`} onMouseDown={keep} onClick={toggle}><Icon name="chevron" /></button>}
       <button className="owner" title={`Ver ${c?.name}`} onClick={() => onClient(id)}>{c?.name}</button>
-      {tabs.filter(t => t.client === id).map(t => {
+      {own.filter(t => !away.includes(t)).map(t => {
         const d = t.kind === 'session' ? c?.devices.find(d => d.id === t.device) : undefined, phase = phases[t.key] ?? 'opening'
         return <div key={t.key} data-on={t.key} className={`tab client${active === t.key ? ' on' : twin === t.key ? ' twin' : ''}${side(t.key)}`} draggable
           onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title); setHeld(t) }} onDragEnd={drop}
@@ -55,6 +64,8 @@ export function Tabs({ tabs, active, twin, clients, phases, onActive, onClose, o
           <button className="x" aria-label={`Cerrar ${t.title}`} onClick={() => onClose(t.key)}>×</button>
         </div>
       })}
+      {away.length > 0 && <button className="away" title={`Desplegar: ${names}`} aria-label={`Desplegar ${names}${away.some(t => state(t) === 'closed') ? '. Hay una sesión desconectada' : ''}`} onMouseDown={keep} onClick={toggle}>
+        {away.some(t => state(t) === 'closed') ? <Icon name="alert" /> : away.some(t => state(t) === 'opening') && <Spinner />}{own.length > away.length ? `+${away.length}` : away.length}</button>}
     </div>
   })
 }
@@ -62,8 +73,6 @@ export function Tabs({ tabs, active, twin, clients, phases, onActive, onClose, o
 /** Botón para ver dos pestañas a la par. Con más de una para elegir, pregunta cuál. */
 export function Beside({ tabs, active, twin, clients, onTwin }: { tabs: Tab[]; active: string; twin?: string; clients: PublicClient[]; onTwin: (key?: string) => void }) {
   const others = tabs.filter(t => t.key !== active), menu = !twin && others.length > 1
-  // Sin tomar el foco: después se sigue escribiendo en el equipo.
-  const keep = (e: MouseEvent) => e.preventDefault()
   const label = twin ? 'Volver a ver una sola' : others.length ? 'Ver otra pestaña al lado' : 'Para ver dos a la par, abrí otra sesión o un documento'
   // Con `key` es otro botón: si fuera el mismo, el clic que vuelve a una sola abriría también el menú.
   return <>
