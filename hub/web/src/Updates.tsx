@@ -8,6 +8,9 @@ import { Action, Spinner } from './ui.tsx'
 const PENDING = 'actualizacion'
 const day = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })
 
+/** `1.2.0+3` es la 1.2.0 con 3 cambios más: pasa en la copia de quien desarrolla. */
+const named = (v: string) => { const [base, more] = v.split('+'); return more ? `${base} con ${more === '1' ? 'un cambio' : `${more} cambios`} sin publicar` : base }
+
 /** Resultado de la última actualización, si la pidió esta pestaña. El Hub se reinició en el medio. */
 export function updateResult(update: string): string {
   const id = sessionStorage.getItem(PENDING)
@@ -67,9 +70,10 @@ export function Updates({ sessions, onError }: { sessions: number; onError: (e: 
         {failed && <p className="error" role="alert">{failed}</p>}
         <section>
           <h3>Admin Hub</h3>
-          {state.repo.version && <p className="muted">Versión {state.repo.version}{state.repo.date > 0 && `, del ${day(state.repo.date)}`}</p>}
+          {state.repo.version && <p className="muted">Versión {named(state.repo.version)}{state.repo.date > 0 && `, del ${day(state.repo.date)}`}</p>}
+          {commits.length > 0 && state.repo.next && <p><b>Salió la versión {state.repo.next}.</b> Qué trae:</p>}
           {commits.length > 0 && <ul className="news">{commits.map(c => <li key={c.id}>{c.title}<small>{day(c.date)}</small></li>)}</ul>}
-          {state.repo.state === 'ok' && !commits.length && <p>Tenés la última versión del repositorio.</p>}
+          {state.repo.state === 'ok' && !commits.length && <p>Tenés la última versión publicada.</p>}
           {state.repo.state === 'pending' && <p>Falta consultar el repositorio. Lo hace el asistente: tocá <b>Comprobar</b>.</p>}
           {state.repo.state === 'error' && <p className="error">{state.repo.message}</p>}
         </section>

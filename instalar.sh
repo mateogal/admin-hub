@@ -16,6 +16,8 @@ raiz() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 # Recién agregado al grupo docker, el permiso rige en la próxima sesión; sg lo adelanta para este instalador.
 con_sg=
 dk() { if [ -n "$con_sg" ]; then sg docker -c "$(printf '%q ' docker "$@")"; else docker "$@"; fi; }
+# La versión publicada más nueva (etiquetas vX.Y.Z). Lo que está en el repositorio sin publicar no se instala.
+publicada() { git -C "$destino" for-each-ref --sort=-version:refname --format='%(refname:lstrip=2)' "$1" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true; }
 libre() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 echo; echo 'Instalador de Admin Hub'
@@ -87,12 +89,16 @@ if [ -n "$id" ]; then
   if [ -f "$previo/docker-compose.yml" ] && [ "$(readlink -f "$previo")" != "$(readlink -m "$destino")" ]; then aviso "Ya estaba instalado en $previo. Sigo con esa copia."; destino=$previo; fi
 fi
 if [ -f "$destino/docker-compose.yml" ]; then
-  if [ -e "$destino/.git" ]; then git -C "$destino" pull --ff-only || aviso 'No se pudo traer la última versión. Sigo con la que está.'
+  if [ -e "$destino/.git" ]; then
+    { git -C "$destino" fetch -q --no-tags --prune origin '+refs/tags/v*:refs/versiones/v*' && version=$(publicada refs/versiones) && [ -n "$version" ] &&
+      git -C "$destino" merge -q --ff-only "refs/versiones/$version^0"; } || aviso 'No se pudo traer la última versión. Sigo con la que está.'
   else aviso 'Esta copia no viene de Git: funciona, pero no va a poder actualizarse desde la web.'; fi
 else
   [ -z "$(ls -A "$destino" 2>/dev/null)" ] || fin "La carpeta $destino ya existe y tiene otras cosas. Movela o borrala, y volvé a ejecutar esto."
   echo '  Si GitHub pide usuario y contraseña, la contraseña es un token de acceso. Con GitHub CLI es más simple: gh auth login && gh auth setup-git'
   git clone "$repo" "$destino" || fin 'No se pudo descargar. El proyecto puede ser privado: pedile acceso en GitHub a quien te pasó este archivo.'
+  version=$(publicada refs/tags)
+  [ -z "$version" ] || git -C "$destino" reset -q --hard "refs/tags/$version^0"
 fi
 bien "$destino"
 

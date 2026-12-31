@@ -112,7 +112,9 @@ function Save-Copy([string]$Dir, [string]$Nombre, [string]$Contenido) {
   'ok'
 }
 
-# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
+# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza: nunca vuelve a una versión anterior.
+# Cuentan las versiones publicadas, que son las etiquetas vX.Y.Z del remoto, y no lo último de la rama. Se copian en refs/versiones,
+# aparte de las etiquetas locales: así, una que se retiró deja de ofrecerse.
 $script:anterior = ''
 function Invoke-Tool([string]$Programa, [string[]]$Argumentos) {
   $ErrorActionPreference = 'Continue'   # los avisos por stderr no son errores
@@ -133,18 +135,32 @@ function Initialize-Update {
     $env:GIT_SSH_COMMAND = if ($ssh) { $ssh } else { 'ssh -oBatchMode=yes' }
   }
 }
+# La más nueva de las publicadas. Con --merged=HEAD, de las que esta copia ya incluye.
+function Find-Published([string[]]$Filtro) {
+  $todas = Invoke-Git (@('for-each-ref', '--sort=-version:refname', '--format=%(refname:lstrip=2)') + $Filtro + @('refs/versiones'))
+  $todas -split "`n" | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+}
+# Qué versión es esta copia: 1.2.0, o 1.2.0+3 si además tiene 3 cambios sin publicar.
+function Get-Label {
+  $v = Find-Published @('--merged=HEAD')
+  if (-not $v) { return Invoke-Git @('log', '-1', '--format=%h') }
+  $n = Invoke-Git @('rev-list', '--count', "refs/versiones/$v..HEAD")
+  $v.Substring(1) + $(if ($n -ne '0') { "+$n" })
+}
+function Get-Current { "v`t$(Get-Label)`t$(Invoke-Git @('log', '-1', '--format=%ct'))" }
 function Get-Version {
   if (-not $git) { return "x`tsin-git" }
-  $v = Invoke-Git @('log', '-1', '--format=v%x09%h%x09%ct'); if ($codigo) { return "x`tsin-repo" }
-  [void](Invoke-Git @('rev-parse', '@{u}')); if ($codigo) { return "$v`nx`tsin-remoto" }
-  [void](Invoke-Git @('fetch', '-q')); if ($codigo) { return "$v`nx`tsin-acceso" }
-  "$v`n$(Invoke-Git @('log', '-n', '50', '--format=c%x09%h%x09%ct%x09%s', 'HEAD..@{u}'))"
+  $rama = Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD'); if ($codigo) { return "x`tsin-repo" }
+  $remoto = Invoke-Git @('config', "branch.$rama.remote"); if ($codigo) { return "$(Get-Current)`nx`tsin-remoto" }
+  [void](Invoke-Git @('fetch', '-q', '--no-tags', '--prune', $remoto, '+refs/tags/v*:refs/versiones/v*')); if ($codigo) { return "$(Get-Current)`nx`tsin-acceso" }
+  $v = Find-Published @(); if (-not $v) { return Get-Current }
+  "$(Get-Current)`nn`t$($v.Substring(1))`n$(Invoke-Git @('log', '-n', '50', '--format=c%x09%h%x09%ct%x09%s', "HEAD..refs/versiones/$v"))"
 }
 function Update-Code {
   $antes = Invoke-Git @('rev-parse', 'HEAD')
-  [void](Invoke-Git @('merge', '-q', '--ff-only', '@{u}')); if ($codigo) { return "x`tno-avanza" }
+  [void](Invoke-Git @('merge', '-q', '--ff-only', "refs/versiones/$(Find-Published @())^0")); if ($codigo) { return "x`tno-avanza" }
   $script:anterior = $antes
-  Invoke-Git @('log', '-1', '--format=v%x09%h%x09%ct')
+  Get-Current
 }
 # --keep conserva los cambios locales y se detiene si los pisaría.
 function Undo-Code { if ($anterior) { [void](Invoke-Git @('reset', '-q', '--keep', $anterior)); $script:anterior = '' } }
@@ -161,11 +177,11 @@ function Build-Hub([string]$Renovar) {
 }
 function Restart-Hub([string]$Id) {
   $subir = @('compose', 'up', '-d', '--no-build', '--wait', '--wait-timeout', '90')
-  $env:HUB_VERSION = Invoke-Git @('log', '-1', '--format=%h'); $env:HUB_UPDATE = "${Id}:ok"
+  $env:HUB_VERSION = Get-Label; $env:HUB_UPDATE = "${Id}:ok"
   [void](Invoke-Tool $docker $subir)
   if ($codigo) {
     Undo-Code
-    $env:HUB_VERSION = Invoke-Git @('log', '-1', '--format=%h'); $env:HUB_UPDATE = "${Id}:error"
+    $env:HUB_VERSION = Get-Label; $env:HUB_UPDATE = "${Id}:error"
     [void](Invoke-Tool $docker @('tag', "${imagen}:anterior", "${imagen}:latest"))
     [void](Invoke-Tool $docker $subir)
   }

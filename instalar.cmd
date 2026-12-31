@@ -21,6 +21,10 @@ function Confirm-Step($t) { if ($env:ADMINHUB_SI) { return $true }; (Read-Host "
 function Test-Command($n) { [bool](Get-Command $n -ErrorAction SilentlyContinue) }
 # En PowerShell 5.1, la salida de error de un programa cuenta como excepción si no se baja la exigencia.
 function Read-Native([string]$exe, [string[]]$a) { $ErrorActionPreference = 'Continue'; $r = & $exe @a 2>$null; if ($LASTEXITCODE -eq 0) { "$r".Trim() } }
+# La versión publicada más nueva (etiquetas vX.Y.Z). Lo que está en el repositorio sin publicar no se instala.
+function Get-Published([string]$refs) {
+  (Read-Native git @('-C', $destino, 'for-each-ref', '--sort=-version:refname', '--format=%(refname:lstrip=2)', $refs)) -split '\s+' | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+}
 function Update-Path { $env:Path = (@('Machine', 'User') | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';' }
 function Test-Port([int]$n) {
   $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), $n
@@ -86,14 +90,18 @@ try {
   }
   if (Test-Path "$destino\docker-compose.yml") {
     if (Test-Path "$destino\.git") {
-      & git -C $destino pull --ff-only
-      if ($LASTEXITCODE -ne 0) { Note 'No se pudo traer la última versión. Sigo con la que está.' }
+      & git -C $destino fetch -q --no-tags --prune origin '+refs/tags/v*:refs/versiones/v*'
+      $version = if ($LASTEXITCODE -eq 0) { Get-Published 'refs/versiones' }
+      if ($version) { & git -C $destino merge -q --ff-only "refs/versiones/$version^0" }
+      if (-not $version -or $LASTEXITCODE -ne 0) { Note 'No se pudo traer la última versión. Sigo con la que está.' }
     } else { Note 'Esta copia no viene de Git: funciona, pero no va a poder actualizarse desde la web.' }
   } else {
     if ((Test-Path $destino) -and (Get-ChildItem $destino -Force | Select-Object -First 1)) { Stop-Install "La carpeta $destino ya existe y tiene otras cosas. Movela o borrala, y volvé a ejecutar esto." }
     Write-Host '  Si GitHub pide que inicies sesión, usá una cuenta con acceso al proyecto.'
     & git clone $repo $destino
     if ($LASTEXITCODE -ne 0) { Stop-Install 'No se pudo descargar. El proyecto puede ser privado: pedile acceso en GitHub a quien te pasó este archivo.' }
+    $version = Get-Published 'refs/tags'
+    if ($version) { & git -C $destino reset -q --hard "refs/tags/$version^0" }
   }
   Good $destino
 

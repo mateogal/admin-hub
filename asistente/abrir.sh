@@ -64,23 +64,38 @@ guardar() { # carpeta, nombre, contenido
   for v in "${1%/}/$2"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json; do printf '%s\n' "$v"; done | sort | head -n -30 | while IFS= read -r v; do rm -f -- "$v"; done
 }
 
-# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza sobre la misma rama.
+# Actualización del Hub. Usa la sesión de Git del usuario, sin preguntar nada, y solo avanza: nunca vuelve a una versión anterior.
+# Cuentan las versiones publicadas, que son las etiquetas vX.Y.Z del remoto, y no lo último de la rama. Se copian en refs/versiones,
+# aparte de las etiquetas locales: así, una que se retiró deja de ofrecerse.
 anterior=''
 en_git() {
   GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-$(git -C "$proyecto" config core.sshCommand || echo ssh -oBatchMode=yes)} \
     git -C "$proyecto" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 "$@" 2>/dev/null
 }
 en_compose() { (cd "$proyecto" && docker compose "$@" 2>&1); }
+# La más nueva de las publicadas. Con --merged=HEAD, de las que esta copia ya incluye.
+publicada() { en_git for-each-ref --sort=-version:refname --format='%(refname:lstrip=2)' "$@" refs/versiones | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1; }
+# Qué versión es esta copia: 1.2.0, o 1.2.0+3 si además tiene 3 cambios sin publicar.
+etiqueta() {
+  local v n; v=$(publicada --merged=HEAD)
+  [ -n "$v" ] || { en_git log -1 --format=%h; return; }
+  n=$(en_git rev-list --count "refs/versiones/$v..HEAD"); [ "$n" != 0 ] || n=''
+  echo "${v#v}${n:++$n}"
+}
+actual() { printf 'v\t%s\t%s\n' "$(etiqueta)" "$(en_git log -1 --format=%ct)"; }
 version() {
+  local rama remoto v
   command -v git >/dev/null || { printf 'x\tsin-git\n'; return; }
-  en_git log -1 --format='v%x09%h%x09%ct' || { printf 'x\tsin-repo\n'; return; }
-  en_git rev-parse '@{u}' >/dev/null || { printf 'x\tsin-remoto\n'; return; }
-  en_git fetch -q || { printf 'x\tsin-acceso\n'; return; }
-  en_git log -n 50 --format='c%x09%h%x09%ct%x09%s' 'HEAD..@{u}'
+  rama=$(en_git rev-parse --abbrev-ref HEAD) || { printf 'x\tsin-repo\n'; return; }
+  remoto=$(en_git config "branch.$rama.remote") || { actual; printf 'x\tsin-remoto\n'; return; }
+  en_git fetch -q --no-tags --prune "$remoto" '+refs/tags/v*:refs/versiones/v*' || { actual; printf 'x\tsin-acceso\n'; return; }
+  actual; v=$(publicada); [ -n "$v" ] || return
+  printf 'n\t%s\n' "${v#v}"
+  en_git log -n 50 --format='c%x09%h%x09%ct%x09%s' "HEAD..refs/versiones/$v"
 }
 descargar() {
   anterior=$(en_git rev-parse HEAD)
-  if en_git merge -q --ff-only '@{u}' >/dev/null; then salida=$(en_git log -1 --format='v%x09%h%x09%ct'); else anterior=''; salida=$'x\tno-avanza'; fi
+  if en_git merge -q --ff-only "refs/versiones/$(publicada)^0" >/dev/null; then salida=$(actual); else anterior=''; salida=$'x\tno-avanza'; fi
 }
 # --keep conserva los cambios locales y se detiene si los pisaría.
 revertir() { if [ -n "$anterior" ]; then en_git reset -q --keep "$anterior"; anterior=''; fi; }
@@ -92,9 +107,9 @@ construir() { # renovar
 }
 reiniciar() { # actualización
   local imagen; imagen=$(config HUB_PREFIX adminhub)/hub
-  export HUB_VERSION HUB_UPDATE=$1:ok; HUB_VERSION=$(en_git log -1 --format=%h)
+  export HUB_VERSION HUB_UPDATE=$1:ok; HUB_VERSION=$(etiqueta)
   if ! en_compose up -d --no-build --wait --wait-timeout 90; then
-    revertir; HUB_UPDATE=$1:error; HUB_VERSION=$(en_git log -1 --format=%h)
+    revertir; HUB_UPDATE=$1:error; HUB_VERSION=$(etiqueta)
     docker tag "$imagen:anterior" "$imagen:latest"
     en_compose up -d --no-build --wait --wait-timeout 90
   fi

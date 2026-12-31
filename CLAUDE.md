@@ -31,6 +31,7 @@ Antes de dar por terminado un cambio: `npm run check` y `node lab/run.mjs`. Si t
 - El servidor corre TypeScript directamente en Node 24, sin compilar: solo sintaxis borrable (sin `enum` ni propiedades en el constructor) e importaciones con `.ts`.
 - Los errores para el usuario usan `HttpError` con un mensaje claro en español.
 - En la web, todo botón que espera algo usa `Action` (`hub/web/src/ui.tsx`): se bloquea y muestra el indicador hasta que termina su promesa.
+- Los demás reciben solo las versiones publicadas (etiquetas `vX.Y.Z`), no lo que se sube a `main`. Publicá una solo si te lo piden (README, “Publicar una versión”).
 - Pocas dependencias. No agregues una para algo que se resuelve en pocas líneas.
 - Archivos con fin de línea LF: los scripts corren en Linux.
 

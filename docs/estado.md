@@ -15,7 +15,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Asistente de Windows con enlaces reales; el de Linux, en un contenedor Debian con programas simulados.
 - Explorador de carpetas, búsqueda en 20.000 archivos y vista rápida de 60 MB, con los asistentes de Windows y Linux.
 - Limpieza de imágenes viejas, sin tocar las que están en uso ni las de otros proyectos.
-- Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): repositorio, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
+- Actualización desde la web con los asistentes de Windows y Linux (este, en Git Bash): versiones publicadas, retiradas y de prueba, cambios sin publicar, paquetes, vuelta atrás si no construye o no arranca, y cambios locales que chocan.
 - Navegador por la VPN: Edge real con la orden del asistente, HTTPS a la misma IP en dos clientes a la vez. En Linux se verificó solo la orden que arma para Chrome y Firefox.
 - Comprobación de equipos: responde, puerto cerrado, fuera de las redes de la VPN, sin respuesta y nombre inexistente. También cuando un equipo se apaga y vuelve.
 - Notas generales: se guardan solas, sobreviven al reinicio y dos pestañas no se pisan.

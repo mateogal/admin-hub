@@ -2,7 +2,7 @@
 // Cada uno recibe solo su archivo, como le llegaría a otra persona, y un repositorio propio.
 // Windows usa el Docker de este equipo, con otro nombre de proyecto. Linux arranca en un Debian sin Docker ni Git.
 import { spawn, execFile } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
@@ -34,11 +34,14 @@ const only = process.argv[2]
 if (only === 'clean') process.exit(0)
 
 const dir = mkdtempSync(path.join(tmpdir(), 'adminhub-lab-i-'))
-const src = path.join(dir, 'autor'), origin = path.join(dir, 'origen.git')
+const src = path.join(dir, 'autor'), origin = path.join(dir, 'origen.git'), later = path.join(dir, 'despues.git')
 const git = (...a) => sh('git', '-c', 'user.name=Lab', '-c', 'user.email=lab@example.invalid', '-c', 'core.autocrlf=false', '-C', src, ...a)
 mkdirSync(src)
 for (const f of (await sh('git', '-C', root, 'ls-files', '-co', '--exclude-standard')).split('\n')) if (existsSync(path.join(root, f))) cpSync(path.join(root, f), path.join(src, f))
-await git('init', '-q', '-b', 'main'); await git('add', '-A'); await git('commit', '-qm', 'Versión inicial'); await git('clone', '-q', '--bare', src, origin)
+await git('init', '-q', '-b', 'main'); await git('add', '-A'); await git('commit', '-qm', 'Versión inicial'); await git('tag', 'v1.9.0')
+// Un cambio subido y sin publicar: no se instala hasta que salga la versión que lo trae.
+writeFileSync(path.join(src, 'nuevo.txt'), 'nuevo'); await git('add', '-A'); await git('commit', '-qm', 'Sin publicar'); await git('clone', '-q', '--bare', src, origin)
+await git('tag', 'v1.10.0'); await git('clone', '-q', '--bare', src, later)
 
 async function windows() {
   const alone = path.join(dir, "Descargas d'prueba"), home = path.join(dir, 'Admin Hub'), file = path.join(alone, 'instalar.cmd')
@@ -49,11 +52,15 @@ async function windows() {
   const url = /Listo\. Admin Hub está en (\S+)/.exec(a.out)?.[1]
   ok('Windows: instala con el archivo suelto', a.code === 0 && url, a.out)
   if (!url) return
+  const fresh = () => existsSync(path.join(home, 'nuevo.txt'))
+  ok('Windows: instala la última versión publicada, no lo que falta publicar', !fresh() && await sh('git', '-C', home, 'describe', '--tags') === 'v1.9.0', a.out)
   const session = async () => (await fetch(`${url}/api/session`)).json()
   ok('Windows: empieza vacío', (await session()).initialized === false)
   await fetch(`${url}/api/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"laboratorio-local"}' })
   const conf = existsSync(path.join(home, '.env')) ? readFileSync(path.join(home, '.env'), 'utf8') : ''
+  await git('push', '-q', origin, 'v1.10.0')
   const b = await run()
+  ok('Windows: repetirlo trae la versión nueva', fresh(), b.out)
   ok('Windows: repetirlo conserva datos y configuración', b.code === 0 && (await session()).initialized && b.out.includes(url) && conf === (existsSync(path.join(home, '.env')) ? readFileSync(path.join(home, '.env'), 'utf8') : ''), b.out)
   const c = await show('cmd', ['/d', '/c', file], { ...env, ADMINHUB_DIR: path.join(dir, 'otra') })
   ok('Windows: no instala un segundo Hub', c.code === 0 && /Ya estaba instalado/.test(c.out) && !existsSync(path.join(dir, 'otra')), c.out)
@@ -73,9 +80,13 @@ async function linux() {
   const a = await run()
   ok('Linux: instala Git, Docker y el Hub en un sistema vacío', a.code === 0 && /"initialized":false/.test(await session()), a.out)
   if (a.code) return
+  const fresh = () => docker('exec', BOX, 'ls', '/home/colega/admin-hub/nuevo.txt').then(() => true, () => false)
+  ok('Linux: instala la última versión publicada, no lo que falta publicar', !(await fresh()) && await docker('exec', '-u', 'colega', BOX, 'git', '-C', '/home/colega/admin-hub', 'describe', '--tags') === 'v1.9.0', a.out)
   ok('Linux: deja el asistente y el acceso directo', /adminhub\.desktop/.test(await docker('exec', '-u', 'colega', BOX, 'bash', '-c', 'xdg-mime query default x-scheme-handler/adminhub; ls ~/.local/share/applications')) && /adminhub-web/.test(await docker('exec', BOX, 'ls', '/home/colega/.local/share/applications')), a.out)
   await docker('exec', BOX, 'curl', '-s', '-H', 'content-type: application/json', '-d', '{"password":"laboratorio-local"}', 'http://localhost:8420/api/setup')
+  await docker('exec', BOX, 'rm', '-rf', '/home/colega/origen.git'); await docker('cp', later, `${BOX}:/home/colega/origen.git`); await docker('exec', BOX, 'chown', '-R', 'colega:', '/home/colega/origen.git')
   const b = await run()
+  ok('Linux: repetirlo trae la versión nueva', await fresh(), b.out)
   ok('Linux: repetirlo conserva los datos', b.code === 0 && /"initialized":true/.test(await session()), b.out)
 }
 try { await Promise.all([only !== 'linux' && process.platform === 'win32' && windows(), only !== 'windows' && linux()]) } finally {

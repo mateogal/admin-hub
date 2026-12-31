@@ -23,9 +23,9 @@ Probado en Windows 11 con Docker Desktop. En Linux usa los mismos contenedores, 
 
 ## Instalación
 
-El instalador revisa el equipo, instala Git y Docker si faltan, descarga el proyecto, lo pone en marcha, instala el asistente y deja un acceso directo. Antes de instalar programas pregunta. Si pide reiniciar o algo se corta, ejecutalo otra vez: sigue donde quedó y no borra datos.
+El instalador revisa el equipo, instala Git y Docker si faltan, descarga la última versión publicada, la pone en marcha, instala el asistente y deja un acceso directo. Antes de instalar programas pregunta. Si pide reiniciar o algo se corta, ejecutalo otra vez: sigue donde quedó y no borra datos.
 
-El proyecto es privado: cada persona necesita que su cuenta de GitHub tenga acceso (*Settings → Collaborators*). Alcanza con pasarle el archivo de su sistema; el resto lo baja solo.
+El proyecto es privado: cada persona necesita que su cuenta de GitHub tenga acceso (*Settings → Collaborators*). Alcanza con pasarle el enlace a la [última versión](https://github.com/mateogal/admin-hub/releases/latest): en **Assets** está el instalador de cada sistema, y el resto lo baja solo.
 
 ### Windows 10 / 11
 
@@ -55,7 +55,7 @@ cd admin-hub
 docker compose up -d --build
 ```
 
-Abrí <http://localhost:8420> e instalá el asistente como se explica abajo.
+Abrí <http://localhost:8420> e instalá el asistente como se explica abajo. Así queda lo último de `main`, aunque todavía no se haya publicado.
 
 ### Cada PC es independiente
 
@@ -292,11 +292,11 @@ En Fortinet SSL, Fortinet IPsec y OpenVPN, marcá **Pide código de doble factor
 
 ### Actualizar
 
-Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo nuevo. Tocá **Actualizar** y el Hub hace todo.
+Al pie de la lista de clientes, **Actualizaciones** se destaca cuando sale una versión nueva o hay componentes para renovar. Tocá **Actualizar** y el Hub hace todo.
 
 | Qué detecta | Cada cuánto |
 |---|---|
-| Cambios en el repositorio | 6 horas, mientras el asistente está en uso |
+| Versiones publicadas de Admin Hub | 6 horas, mientras el asistente está en uso |
 | Versiones nuevas de Node y `guacd`, y paquetes de Debian de cada imagen | 24 horas |
 
 - Necesita el [asistente](#asistente-para-programas-y-documentos), Git y que hayas instalado con `git clone`. El asistente usa tu sesión de Git, así que sirve con repositorios privados.
@@ -304,11 +304,24 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando hay algo n
 - Si la versión nueva no se puede construir o no arranca, vuelve sola a la anterior.
 - Tus cambios locales se conservan. Si chocan con la versión nueva, avisa y no toca nada.
 
+### Publicar una versión
+
+Los cambios que se suben a `main` no le llegan a nadie hasta que se publica una versión. Con todo subido y probado:
+
+```bash
+gh release create v1.1.0 instalar.cmd instalar.sh --title "Admin Hub 1.1.0" --generate-notes
+```
+
+- El nombre tiene que ser `v` y tres números. Sube el último si solo se corrigen errores, el del medio si hay funciones nuevas y el primero si algo obliga a adaptarse. Uno con agregados, como `v1.1.0-beta`, se puede publicar para probar: el Hub no lo ofrece.
+- Adjuntá siempre los dos instaladores.
+- Si una versión salió mal, `gh release delete v1.1.0 --cleanup-tag` hace que deje de ofrecerse. Quien ya la instaló sigue con ella hasta que publiques otra con un número mayor.
+
 ### Otras tareas
 
 | Tarea | Comando |
 |---|---|
-| Actualizar a mano | `git pull` y después `docker compose up -d --build` |
+| Actualizar a mano | Volvé a ejecutar el instalador |
+| Probar lo que todavía no se publicó | `git pull` y después `docker compose up -d --build` |
 | Ver el registro del Hub | `docker compose logs -f` |
 | Detener el Hub | `docker compose down` (desconectá antes las VPN desde la web) |
 

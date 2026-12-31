@@ -10,7 +10,8 @@ import { HttpError } from './types.ts'
 
 export interface Part { id: string; label: string; detail: string }
 export interface Commit { id: string; date: number; title: string }
-export interface Repo { state: 'ok' | 'pending' | 'error'; message: string; version: string; date: number; commits: Commit[] }
+/** `version` es la de esta copia: `1.2.0`, o `1.2.0+3` si además tiene 3 cambios sin publicar. `next` es la última publicada, y `commits` lo que trae. */
+export interface Repo { state: 'ok' | 'pending' | 'error'; message: string; version: string; next: string; date: number; commits: Commit[] }
 export interface UpdateState {
   checking: boolean; checkedAt: number; error: string; repo: Repo; parts: Part[]
   job: { step: string; error: string; done: boolean; restart: string } | null
@@ -23,7 +24,7 @@ export const boot = randomBytes(6).toString('hex')
 
 const state: UpdateState = {
   checking: false, checkedAt: 0, error: '', parts: [], job: null,
-  repo: { state: 'pending', message: '', version: process.env.HUB_VERSION ?? '', date: 0, commits: [] },
+  repo: { state: 'pending', message: '', version: process.env.HUB_VERSION ?? '', next: '', date: 0, commits: [] },
 }
 let partsAt = 0, repoAt = 0
 const busy = () => !!state.job && !state.job.done
@@ -37,10 +38,11 @@ const REPO_ERRORS: Record<string, string> = {
 }
 
 function readRepo(text: string): Repo {
-  const repo: Repo = { state: 'ok', message: '', version: '', date: 0, commits: [] }
+  const repo: Repo = { state: 'ok', message: '', version: '', next: '', date: 0, commits: [] }
   for (const line of text.split('\n')) {
     const [type, id = '', date = '', ...title] = line.split('\t')
     if (type === 'v') Object.assign(repo, { version: id, date: Number(date) * 1000 })
+    else if (type === 'n') repo.next = id
     else if (type === 'c') repo.commits.push({ id, date: Number(date) * 1000, title: title.join(' ') })
     else if (type === 'x') Object.assign(repo, { state: 'error', message: REPO_ERRORS[id] ?? 'No se pudo consultar el repositorio.' })
   }
