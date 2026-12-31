@@ -7,7 +7,7 @@ Una web local para trabajar con todos tus clientes desde un solo lugar: conecta 
 - **O con tus programas**: Escritorio remoto, visor VNC y terminal, a través de la misma VPN.
 - **Documentos en su lugar**: se abre siempre el archivo original, sin descargar copias.
 - **SSH con aplicaciones gráficas** (X11).
-- **Alta de clientes con un formulario** y tipos de VPN ampliables con plugins.
+- **Alta de clientes con un formulario**, sin editar archivos.
 - **Claves cifradas** e inicio de sesión automático, con claves SSH que se crean e instalan solas.
 
 ## Requisitos
@@ -16,7 +16,7 @@ Una web local para trabajar con todos tus clientes desde un solo lugar: conecta 
 |---|---|
 | Docker | Docker Desktop (Windows) o Docker Engine con Compose v2 (Linux) |
 | Arquitectura | x86-64 |
-| Disco | Unos 3 GB para las imágenes |
+| Disco | 6 GB libres para instalar; después ocupa unos 3 |
 | Navegador | Chrome, Edge o Firefox actualizados |
 
 Probado en Windows 11 con Docker Desktop. En Linux usa los mismos contenedores, pero todavía no se probó en un equipo nativo. macOS no está probado.
@@ -55,7 +55,7 @@ cd admin-hub
 docker compose up -d --build
 ```
 
-Abrí <http://localhost:8420> e instalá el asistente como se explica abajo. Así queda lo último de `main`, aunque todavía no se haya publicado.
+Abrí <http://localhost:8420> e instalá el asistente como se explica abajo. Así queda lo último del repositorio, que puede tener cambios en prueba. Para la última versión publicada, usá el instalador.
 
 ### Cada PC es independiente
 
@@ -299,29 +299,16 @@ Al pie de la lista de clientes, **Actualizaciones** se destaca cuando sale una v
 | Versiones publicadas de Admin Hub | 6 horas, mientras el asistente está en uso |
 | Versiones nuevas de Node y `guacd`, y paquetes de Debian de cada imagen | 24 horas |
 
-- Necesita el [asistente](#asistente-para-programas-y-documentos), Git y que hayas instalado con `git clone`. El asistente usa tu sesión de Git, así que también sirve con una copia privada del repositorio.
+- Necesita el [asistente](#asistente-para-programas-y-documentos), Git y haber instalado con el instalador o con `git clone`.
 - Las VPN siguen conectadas; cada una usa su imagen nueva la próxima vez que la conectes. Las sesiones abiertas se cierran si el Hub se reinicia.
 - Si la versión nueva no se puede construir o no arranca, vuelve sola a la anterior.
-- Tus cambios locales se conservan. Si chocan con la versión nueva, avisa y no toca nada.
-
-### Publicar una versión
-
-Los cambios que se suben a `main` no le llegan a nadie hasta que se publica una versión. Con todo subido y probado:
-
-```bash
-gh release create v1.1.0 instalar.cmd instalar.sh --title "Admin Hub 1.1.0" --generate-notes
-```
-
-- El nombre tiene que ser `v` y tres números. Sube el último si solo se corrigen errores, el del medio si hay funciones nuevas y el primero si algo obliga a adaptarse. Uno con agregados, como `v1.1.0-beta`, se puede publicar para probar: el Hub no lo ofrece.
-- Adjuntá siempre los dos instaladores.
-- Si una versión salió mal, `gh release delete v1.1.0 --cleanup-tag` hace que deje de ofrecerse. Quien ya la instaló sigue con ella hasta que publiques otra con un número mayor.
+- Tus datos y tu configuración se conservan.
 
 ### Otras tareas
 
 | Tarea | Comando |
 |---|---|
 | Actualizar a mano | Volvé a ejecutar el instalador |
-| Probar lo que todavía no se publicó | `git pull` y después `docker compose up -d --build` |
 | Ver el registro del Hub | `docker compose logs -f` |
 | Detener el Hub | `docker compose down` (desconectá antes las VPN desde la web) |
 
@@ -357,7 +344,7 @@ Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda 
 | SSH avisa que cambió la identidad | Verificá con el cliente que el servidor se haya reinstalado. Si es así, **Editar** → *Olvidar la identidad del servidor* |
 | Fortinet IPsec no responde | Cambiá la versión de IKE y revisá el ID local |
 | Fortinet IPsec rechaza el código | El Hub lo envía pegado a la contraseña, como pide Fortinet para otros clientes. No sirve con códigos que llegan por correo |
-| La actualización no puede consultar el repositorio | Ejecutá `git pull` una vez en la carpeta del proyecto, para iniciar la sesión de Git |
+| La actualización no puede consultar el repositorio | Revisá la conexión a Internet. `git fetch`, en la carpeta del proyecto, muestra el motivo |
 | La VPN conecta, pero no llego a nada desde el PC | Cada VPN vive aislada dentro del Hub, para poder usar varias a la vez. Para páginas web, tocá **Navegador**; para lo demás, abrí el equipo desde el Hub o usá el [proxy del cliente](#navegador-en-la-red-del-cliente) |
 | El navegador del cliente dice que no hay conexión con el proxy | La VPN se desconectó. Conectala y volvé a tocar **Navegador** |
 | Un equipo no responde con la VPN conectada | La ficha dice el motivo debajo de cada equipo. **Comprobar** lo prueba de nuevo |
@@ -381,9 +368,13 @@ Se pide la contraseña maestra que tenía el Hub al hacer la copia, y esa queda 
 
 **Límite**: para iniciar sesión sola, la clave tiene que descifrarse en la memoria del Hub mientras está desbloqueado. Quien ya sea administrador de tu PC en ese momento (o un virus con ese permiso) podría extraerla; ningún programa puede impedirlo. Con el Hub bloqueado por reinicio, solo queda el archivo cifrado. Usá una contraseña maestra larga y cifrá el disco con BitLocker o LUKS.
 
-## Desarrollo
+## Más información
 
-- [Arquitectura](docs/arquitectura.md)
-- [Crear un plugin de VPN](docs/plugins-vpn.md)
-- [Estado y pendientes](docs/estado.md)
-- [Contexto para Claude Code](CLAUDE.md)
+- [Cómo funciona por dentro](docs/arquitectura.md)
+- [Qué está probado y qué falta](docs/estado.md)
+
+## Licencia
+
+© 2026 Mateo Galagorri. Podés usarlo gratis, también en tu trabajo, y compartirlo sin cambios. No se puede modificar ni vender, y hay que conservar el aviso de copyright. El texto completo está en [LICENSE](LICENSE).
+
+Admin Hub no tiene relación con Fortinet, OpenVPN, WireGuard, Microsoft ni las demás marcas que se nombran acá: pertenecen a sus dueños.

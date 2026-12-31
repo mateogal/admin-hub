@@ -3,7 +3,7 @@ import type { BackupState } from '../../server/backup.ts'
 import { Alerts } from './Alerts.tsx'
 import { api } from './api.ts'
 import { FolderPicker, shown, withHelper } from './Folders.tsx'
-import { Action, leaveQuietly, savedTheme, setTheme, Spinner, type Theme } from './ui.tsx'
+import { Action, Credit, leaveQuietly, savedTheme, setTheme, Spinner, type Theme } from './ui.tsx'
 
 interface State { lockMinutes: number; backup: BackupState }
 const LOCK: [number, string][] = [[5, '5 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [120, '2 horas'], [0, 'Nunca']]
@@ -145,6 +145,7 @@ export function Settings({ onError, onLock }: { onError: (e: unknown) => void; /
             <h3>Contraseña maestra</h3>
             <button onClick={() => { setNote(''); setView('password') }}>Cambiar contraseña</button>
           </section>
+          <Credit />
           <div className="actions"><button autoFocus onClick={close}>Cerrar</button></div>
         </>}
     </div></div>}

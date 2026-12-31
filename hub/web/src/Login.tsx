@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './api.ts'
 import { CopyFile, Restore } from './Settings.tsx'
-import { Action } from './ui.tsx'
+import { Action, Credit } from './ui.tsx'
 import { forgetUpdate } from './Updates.tsx'
 
 interface Props { initialized: boolean; notice: string; onDone: () => void
@@ -44,6 +44,7 @@ export function Login({ initialized, notice, idle, over, onDone }: Props) {
         {error && <p className="error" role="alert">{error}</p>}
         <Action type="submit" className="primary" busy={busy}>{busy ? 'Abriendo…' : initialized ? 'Abrir' : 'Crear y abrir'}</Action>
         {!initialized && <CopyFile className="ghost" onPick={setCopy}>Ya tengo una copia de seguridad</CopyFile>}
+        <Credit />
       </form>
     </main>
   )

@@ -75,3 +75,7 @@ export function Action({ busy, onClick, children, disabled, type = 'button', ...
     }}>{on && <Spinner />}{children}</button>
   )
 }
+
+const REPO = 'https://github.com/mateogal/admin-hub'
+/** Aviso de copyright. La licencia exige conservarlo a la vista. */
+export const Credit = () => <p className="credit"><a href={REPO} target="_blank" rel="noreferrer">Admin Hub</a> © 2026 Mateo Galagorri · <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">Licencia</a></p>

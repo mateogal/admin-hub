@@ -1,0 +1,56 @@
+Licencia de uso de Admin Hub
+
+Copyright (c) 2026 Mateo Galagorri
+https://github.com/mateogal/admin-hub
+
+"El programa" es Admin Hub completo: código, instaladores, textos y
+documentación. "El autor" es Mateo Galagorri. Usar, copiar o compartir el
+programa implica aceptar esta licencia. Todo lo que no se permite acá queda
+reservado.
+
+1. Qué podés hacer, gratis
+
+   a) Instalarlo y usarlo en los equipos que quieras, de forma personal o en tu
+      trabajo, también para atender a tus clientes y cobrarles por tu servicio.
+   b) Configurarlo con las opciones que ofrece y actualizarlo a las versiones
+      que publique el autor.
+   c) Copiarlo y compartirlo gratis, completo, sin cambios y con esta licencia.
+
+2. Qué no podés hacer sin permiso escrito del autor
+
+   a) Modificarlo, ni crear otro programa a partir de él o de una parte.
+   b) Compartir o publicar una versión modificada o incompleta.
+   c) Venderlo, alquilarlo o cobrar por el acceso a él, solo o como parte de
+      otro producto o servicio.
+   d) Quitar, tapar o cambiar los avisos de copyright, el nombre del autor o
+      esta licencia, ni presentarlo como propio.
+
+3. Reconocimiento
+
+   Toda copia, y la web del programa cuando se usa, tiene que conservar el aviso
+   "© 2026 Mateo Galagorri" y el enlace al proyecto. Si lo mostrás o lo
+   recomendás en público, se agradece que nombres al autor y enlaces al proyecto.
+
+4. Componentes de terceros
+
+   El programa descarga y usa componentes de otros autores, cada uno con su
+   propia licencia. Esta no cambia ni limita los derechos que esas licencias dan
+   sobre ellos.
+
+5. Lo que esta licencia no limita
+
+   Los derechos que la ley te da y no se pueden quitar, ni los que las
+   condiciones de GitHub dan a sus usuarios dentro de ese sitio.
+
+6. Sin garantía
+
+   El programa se entrega como está, sin garantías de ningún tipo. Hasta donde
+   la ley lo permita, el autor no responde por daños, pérdida de datos, accesos
+   no autorizados ni interrupciones derivados de usarlo o de no poder usarlo.
+
+7. Fin del permiso
+
+   Si no cumplís esta licencia, perdés el permiso y tenés que dejar de usar el
+   programa y borrar tus copias.
+
+Para pedir un permiso que no figura acá, abrí un issue en el proyecto.
