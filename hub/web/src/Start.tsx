@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
+import { Activity } from './Activity.tsx'
 import { api, type Drivers, type PublicClient, type PublicDevice, type Statuses } from './api.ts'
 import { Action, DeviceIcon, Spinner } from './ui.tsx'
 
@@ -21,7 +22,7 @@ interface Props {
   onClient: (id: string) => void; onDevice: (c: PublicClient, d: PublicDevice) => unknown; onDisconnect: (c: PublicClient) => Promise<unknown>
 }
 
-/** Lo que se ve sin elegir un cliente: lo que está conectado y los últimos equipos usados, para volver a entrar con un clic. */
+/** Lo que se ve sin elegir un cliente: lo que está conectado, los últimos equipos usados, para volver a entrar con un clic, y a qué se le dedicó tiempo. */
 export function Start({ clients, drivers, statuses, turn, onClient, onDevice, onDisconnect }: Props) {
   const [recent, setRecent] = useState<{ client: string; device: string; at: number }[] | null>(null)
   useEffect(() => { let on = true; void api('GET', '/recent').then(r => { if (on) setRecent(r) }, () => { if (on) setRecent(r => r ?? []) }); return () => { on = false } }, [turn])
@@ -48,5 +49,6 @@ export function Start({ clients, drivers, statuses, turn, onClient, onDevice, on
         </Action>
       </li>)}</ul>
     </section>}
+    <Activity clients={clients} statuses={statuses} turn={turn} onClient={onClient} onDevice={onDevice} />
   </article>
 }

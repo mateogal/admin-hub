@@ -30,6 +30,7 @@ Actualizá este archivo cuando algo se pruebe o cambie.
 - Sesiones en Edge y Chrome reales, automatizados y sin ventana: `Ctrl+K` llega a la consola, aviso antes de cerrar, pantalla completa con su barra y el teclado del equipo, varias consolas del mismo equipo, tamaño de letra en vivo (en la clásica y en la gráfica) y `Ctrl+Alt+Supr` por RDP (xrdp) y VNC.
 - Terminal SSH clásica: 50 aperturas seguidas con 10 y 20 ms de demora, sin errores. Antes de corregir el aviso de tamaño fallaban 3 de cada 14.
 - Inicio y buscador en Edge y Chrome reales: conectados, últimos equipos, búsqueda de equipos por nombre, IP y tipo, con teclado y con mouse, y en pantallas angostas.
+- Tarjetas y gráficas del inicio en Edge y Chrome reales, con tres meses de historial inventado: los totales coinciden con una cuenta aparte, minuto por minuto, también con cambio de hora, en otra zona horaria y el primer día del mes. En claro y oscuro, de 420 a 1920 px.
 - Pestañas en Edge y Chrome reales: agrupadas por cliente, ordenadas arrastrando sin cortar ni recargar nada, plegadas con las sesiones abiertas, y marcadas al cortarse aunque estén plegadas. Tema claro, oscuro o el del sistema.
 - Dos sesiones a la par en Edge y Chrome reales: cada clic elige a cuál va el teclado, copiar de una y pegar en la otra, pantalla completa y ventana angosta.
 - Avisos de VPN cortada en Edge y Chrome reales, y con Edge minimizado 7 minutos: llegan a los 2 segundos, aunque el navegador frene los relojes de la página. También con el Hub bloqueado por inactividad.

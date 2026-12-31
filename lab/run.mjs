@@ -61,7 +61,7 @@ async function api(method, url, body, headers = {}) {
   const text = await r.text(); let json; try { json = JSON.parse(text) } catch {}
   return { status: r.status, json, text }
 }
-ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401 && (await api('GET', '/notes')).status === 401 && (await api('GET', '/recent')).status === 401)
+ok('sin sesión no hay acceso', (await api('GET', '/clients')).status === 401 && (await api('GET', '/notes')).status === 401 && (await api('GET', '/recent')).status === 401 && (await api('GET', '/usage')).status === 401)
 ok('crear contraseña maestra', (await api('POST', '/setup', { password: PASSWORD })).status === 200)
 ok('rechaza otro origen', (await api('GET', '/clients', null, { origin: 'http://malo.example' })).status === 403)
 
@@ -417,6 +417,8 @@ await Promise.all([
     // Otros grupos usan sus propios equipos al mismo tiempo: se miran solo los de este cliente.
     const late = (await api('GET', '/recent')).json, mine = late.filter(r => r.client === A), right = d => mine.find(r => r.device === d.id)?.at === Math.max(...past.filter(v => v.device === d.id).map(v => v.end))
     ok('los últimos equipos usados, de todos los clientes, sin repetir y del más nuevo al más viejo', right(classicOf(a)) && right(sshOf(a)) && !mine.some(r => r.device === dead.id) && late.length <= 8 && new Set(late.map(r => r.device)).size === late.length && late.every((r, i) => (!i || r.at <= late[i - 1].at) && Object.keys(r).sort().join() === 'at,client,device'), JSON.stringify([late, past]))
+    const used = async from => (await api('GET', `/usage?from=${from}`)).json, ids = l => l.map(v => v.id).sort().join(), last = Math.max(...past.map(v => v.end)), every = await used(0)
+    ok('las gráficas del inicio reciben lo usado en todos los clientes desde una fecha', ids(every.filter(v => v.client === A)) === ids(past) && every.some(v => v.client === B) && (await used(last)).some(v => v.client === A) && !(await used(last + 1)).some(v => v.client === A), JSON.stringify([every, past]))
     const gone = past.find(v => v.name === 'Linux clásico' && v.via === 'pc')
     const wiped = await api('DELETE', `/clients/${A}/history/${gone?.id}`)
     ok('se puede quitar una entrada', wiped.status === 200 && !(await api('GET', `/clients/${A}/history`)).json.some(v => v.id === gone.id) && !/Linux:pc/.test(JSON.stringify((await api('GET', `/clients/${B}/history`)).json.map(v => `${v.name}:${v.via}`))), wiped.text)

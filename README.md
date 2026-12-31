@@ -128,6 +128,7 @@ La primera conexión con cada tipo de VPN tarda más, porque prepara su imagen.
 | Entrar a un router, FortiGate u otra página | Equipo de tipo **Web**, o **Navegador** y escribir la IP |
 | Repetir un comando en SSH o Telnet | **Comandos**, arriba a la derecha de la sesión |
 | Saber cuándo entraste y cuánto tiempo | **Historial**, en la ficha del cliente |
+| Ver a qué le dedicás el tiempo | **Inicio** → **Tu actividad**: por día, por cliente y por equipo |
 | Guardar datos generales | Pestaña **Notas**: se guarda sola y tiene buscador |
 | Ver una sesión en pantalla completa | El último botón, arriba a la derecha de la sesión |
 | Ver dos sesiones a la par | El botón de las dos columnas, arriba a la derecha. También sirve con un documento. El teclado va a la que tiene la línea de color arriba |
@@ -217,6 +218,12 @@ Con una sesión SSH o Telnet abierta, tocá **Comandos** y después **Nuevo coma
 - Lo que usaste a la vez suma una sola vez en los totales. No se anotan los intentos fallidos ni lo que duró menos de 5 segundos.
 - Si se corta y volvés antes de 2 minutos, sigue la misma entrada. El tiempo con el PC suspendido no cuenta.
 - Queda en este PC, cifrado, y entra en las copias de seguridad. Guarda las últimas 10.000 entradas. Podés quitar una o borrar todo.
+
+**Tu actividad**, en el inicio, junta el historial de todos los clientes: tiempo total comparado con el período anterior, promedio por día, tiempo por día, por cliente y por equipo. Se elige entre hoy, los últimos 7 días, este mes y el mes pasado, y el Hub recuerda el último que usaste.
+
+- Pasá el mouse por un día para ver a qué clientes entraste, o usá **Ver tabla**.
+- Un clic en un cliente abre su ficha. Un clic en un equipo lo abre, y conecta la VPN si hace falta.
+- Si borrás algo del historial, también sale de acá.
 
 ### Inicio de sesión automático
 

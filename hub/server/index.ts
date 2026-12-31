@@ -151,6 +151,7 @@ app.post('/api/backups', async (_req, res) => { await backup.run(); res.json({ o
 app.get('/api/drivers', async (_req, res) => { res.json(await drivers.list()) })
 app.get('/api/status', async (_req, res) => { res.json(await gateway.statuses()) })
 app.get('/api/recent', (_req, res) => { res.json(history.recent()) })
+app.get('/api/usage', (req, res) => { res.json(history.since(Number(req.query.from) || 0)) })
 app.get('/api/folders', async (req, res) => {
   res.json(await docs.browse(String(req.query.path ?? '')))
 })

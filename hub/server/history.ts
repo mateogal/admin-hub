@@ -112,14 +112,23 @@ export function flush() {
   return save(all.filter(counts))
 }
 
-/** Visitas a un cliente, de la más nueva a la más vieja. `open`: sigue en curso. */
-export function list(client: string): (Visit & { open?: boolean })[] {
-  const now = Date.now(), current = [...live.values()].filter(l => l.visit.client === client && (counts(l) || (l.holders.size > 0 && now - l.visit.start >= SHORT)))
+/** Todas las visitas: las guardadas y las que siguen en curso (`open`). */
+function all(): (Visit & { open?: boolean })[] {
+  const now = Date.now(), current = [...live.values()].filter(l => counts(l) || (l.holders.size > 0 && now - l.visit.start >= SHORT))
   const ids = new Set(current.map(l => l.visit.id))
   return [
     ...current.map(l => ({ ...l.visit, end: l.last, ...(l.holders.size > 0 && { open: true, end: now }) })),
-    ...vault.history().filter(v => v.client === client && !ids.has(v.id)),
-  ].sort((a, b) => b.start - a.start)
+    ...vault.history().filter(v => !ids.has(v.id)),
+  ]
+}
+
+/** Visitas a un cliente, de la más nueva a la más vieja. */
+export const list = (client: string) => all().filter(v => v.client === client).sort((a, b) => b.start - a.start)
+
+/** Visitas a cualquier cliente que llegaron hasta `from` o después, para las gráficas del inicio. */
+export function since(from: number) {
+  const known = new Set(vault.clients().map(c => c.id))
+  return all().filter(v => v.end >= from && known.has(v.client))
 }
 
 /** Últimos equipos usados, de cualquier cliente. Solo los que todavía existen. */
